@@ -7,10 +7,12 @@
 
 package com.newrelic.agent.serverless;
 
+import com.newrelic.agent.Agent;
 import com.newrelic.agent.bridge.ServerlessApi;
 import com.newrelic.agent.service.ServiceFactory;
+import com.newrelic.agent.trace.TransactionGuidFactory;
 
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.logging.Level;
 
 /**
  * Implementation of ServerlessApi that stores serverless metadata for serverless mode.
@@ -42,5 +44,17 @@ public class ServerlessApiImpl implements ServerlessApi {
     @Override
     public boolean isApmLambdaModeEnabled() {
         return ServiceFactory.getServiceManager().getServerlessService().isApmLambdaModeEnabled();
+    }
+
+    @Override
+    public void afterSnapStartRestore() {
+        // An exception reaching the Lambda runtime fails the restored environment, so it stops here
+        try {
+            TransactionGuidFactory.resetSalt();
+            Agent.LOG.info("AWS Lambda SnapStart restore detected, reset the trace and span ID salt");
+        } catch (RuntimeException e) {
+            Agent.LOG.log(Level.WARNING, e, "Unable to reset the trace and span ID salt after an AWS Lambda SnapStart restore. " +
+                    "Trace and span IDs may repeat across restored environments. Please report this to New Relic support.");
+        }
     }
 }

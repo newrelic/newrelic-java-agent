@@ -50,4 +50,11 @@ public interface ServerlessApi {
      * @return True if APM mode is enabled for this lambda using the NEW_RELIC_APM_LAMBDA_MODE environment variable, otherwise false
      */
     boolean isApmLambdaModeEnabled();
+
+    /**
+     * Called when AWS Lambda SnapStart restores this environment from a snapshot, before the customer's restore hooks
+     * run. Environments restored from the same snapshot start with identical state, so anything that must be unique per
+     * environment is reset here. Must not throw, since an exception fails the restore.
+     */
+    void afterSnapStartRestore();
 }
