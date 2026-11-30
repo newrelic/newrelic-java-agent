@@ -321,6 +321,12 @@ public class RPMService extends AbstractService implements IRPMService, Environm
             hasEverConnected = true;
             entityGuid = data.get("entity_guid") != null ? data.get("entity_guid").toString() : "";
 
+            Object maxPayloadSize = data.get("max_payload_size_in_bytes");
+            OtlpDataSender otlpSender = otlpDataSender;
+            if (otlpSender != null && maxPayloadSize instanceof Number) {
+                otlpSender.setMaxPayloadSizeInBytes(((Number) maxPayloadSize).intValue());
+            }
+
             AgentConfig config = null;
             if (connectionConfigListener != null && !serverlessMode) {
                 // Merge server-side data with local config before notifying connection listeners

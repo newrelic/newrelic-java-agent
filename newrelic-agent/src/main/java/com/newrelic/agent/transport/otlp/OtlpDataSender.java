@@ -60,8 +60,8 @@ public class OtlpDataSender {
     static final String NEW_RELIC_COM_HOST = "newrelic.com";
     static final String NEW_RELIC_COM_HOST_SUFFIX = ".newrelic.com";
 
-    // New Relic rejects OTLP payloads that are 10^6 bytes or larger after compression
-    static final int MAX_PAYLOAD_SIZE_IN_BYTES = 1_000_000;
+    // The default of max_payload_size_in_bytes, which the connect response can change. It applies to the compressed payload.
+    static final int DEFAULT_MAX_PAYLOAD_SIZE_IN_BYTES = 1_000_000;
 
     private static final String DESTINATION = "OTLP";
 
@@ -72,6 +72,7 @@ public class OtlpDataSender {
     private final URL logsUrl;
     // Whether logsUrl is a New Relic host. Logs are never sent to any other host, so that neither the license key nor log data leave for a third party.
     private final boolean newRelicEndpoint;
+    private volatile int maxPayloadSizeInBytes = DEFAULT_MAX_PAYLOAD_SIZE_IN_BYTES;
     private final Map<String, String> logsRequestHeaders;
 
     public OtlpDataSender(String host, String licenseKey, boolean auditMode, HttpClientWrapper httpClientWrapper)
@@ -111,6 +112,14 @@ public class OtlpDataSender {
         return lowerCaseHost.equals(NEW_RELIC_COM_HOST) || lowerCaseHost.endsWith(NEW_RELIC_COM_HOST_SUFFIX) || lowerCaseHost.endsWith(NR_DATA_NET_HOST_SUFFIX);
     }
 
+    /**
+     * Sets the largest compressed payload that is sent, from max_payload_size_in_bytes in the connect response. Larger payloads are dropped.
+     */
+    public void setMaxPayloadSizeInBytes(int maxPayloadSizeInBytes) {
+        this.maxPayloadSizeInBytes = maxPayloadSizeInBytes;
+        Agent.LOG.log(Level.INFO, "OTLP max payload size is {0} bytes", maxPayloadSizeInBytes);
+    }
+
     public void sendLogEvents(Map<String, ?> resourceAttributes, Collection<? extends LogEvent> events) throws Exception {
         if (events.isEmpty()) {
             return;
@@ -130,13 +139,14 @@ public class OtlpDataSender {
         StatsService statsService = ServiceFactory.getStatsService();
         byte[] compressedPayload = gzip(payload);
 
-        if (compressedPayload.length >= MAX_PAYLOAD_SIZE_IN_BYTES) {
+        int maxPayloadSize = maxPayloadSizeInBytes;
+        if (compressedPayload.length > maxPayloadSize) {
             String metricName = MessageFormat.format(MetricNames.SUPPORTABILITY_OTLP_PAYLOAD_SIZE_EXCEEDS_MAX, signalPath);
             statsService.doStatsWork(StatsWorks.getIncrementCounterWork(metricName, 1), metricName);
             String message = MessageFormat.format("OTLP payload of {0} bytes for {1} exceeded the maximum size of {2} bytes and was dropped ({3} events)."
                             + " Reduce application_logging.forwarding.max_samples_stored to send smaller payloads.",
                     compressedPayload.length, signalPath,
-                    MAX_PAYLOAD_SIZE_IN_BYTES, eventCount);
+                    maxPayloadSize, eventCount);
             Agent.LOG.log(Level.WARNING, message);
             throw new MaxPayloadException(message);
         }

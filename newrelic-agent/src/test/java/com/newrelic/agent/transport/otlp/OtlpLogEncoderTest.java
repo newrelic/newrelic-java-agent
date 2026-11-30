@@ -15,9 +15,11 @@ import io.opentelemetry.proto.logs.v1.ResourceLogs;
 import io.opentelemetry.proto.logs.v1.ScopeLogs;
 import org.junit.Test;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
@@ -318,5 +320,65 @@ public class OtlpLogEncoderTest {
 
         assertEquals(1, result.size());
         assertEquals("kept", result.values().iterator().next());
+    }
+
+    private static List<ScopeLogs> encodeScopes(List<Map<String, Object>> events) throws Exception {
+        List<LogEvent> logEvents = new ArrayList<>();
+        for (Map<String, Object> attributes : events) {
+            logEvents.add(new LogEvent(attributes, 1.0f));
+        }
+        return ExportLogsServiceRequest.parseFrom(OtlpLogEncoder.encode(Collections.<String, Object>emptyMap(), logEvents))
+                .getResourceLogs(0).getScopeLogsList();
+    }
+
+    private static Map<String, Object> scopeAttributes(String name, String version, String libraryName) {
+        Map<String, Object> attributes = new HashMap<>();
+        attributes.put("message", "m");
+        if (name != null) {
+            attributes.put("otel.scope.name", name);
+        }
+        if (version != null) {
+            attributes.put("otel.scope.version", version);
+        }
+        if (libraryName != null) {
+            attributes.put("otel.library.name", libraryName);
+        }
+        return attributes;
+    }
+
+    @Test
+    public void emptyScopeNameFallsBackToTheLibraryName() throws Exception {
+        List<ScopeLogs> scopes = encodeScopes(Collections.singletonList(scopeAttributes("", "1.0", "library")));
+
+        assertEquals(1, scopes.size());
+        assertEquals("library", scopes.get(0).getScope().getName());
+    }
+
+    @Test
+    public void emptyScopeAndLibraryNamesUseTheDefaultScope() throws Exception {
+        List<ScopeLogs> scopes = encodeScopes(Collections.singletonList(scopeAttributes("", "1.0", "")));
+
+        assertEquals(1, scopes.size());
+        assertEquals(OtlpAttributes.SCOPE_NAME, scopes.get(0).getScope().getName());
+    }
+
+    @Test
+    public void eventsWithoutAScopeNameShareTheDefaultScopeWhateverTheirVersion() throws Exception {
+        List<ScopeLogs> scopes = encodeScopes(Arrays.asList(
+                scopeAttributes(null, "1.0", null), scopeAttributes(null, "2.0", null), scopeAttributes(null, null, null)));
+
+        assertEquals(1, scopes.size());
+        assertEquals(OtlpAttributes.SCOPE_NAME, scopes.get(0).getScope().getName());
+        assertEquals(3, scopes.get(0).getLogRecordsCount());
+    }
+
+    @Test
+    public void scopeNameWithoutAVersionLeavesTheVersionUnset() throws Exception {
+        List<ScopeLogs> scopes = encodeScopes(Arrays.asList(scopeAttributes("lib", null, null), scopeAttributes("lib", "", null)));
+
+        assertEquals(1, scopes.size());
+        assertEquals("lib", scopes.get(0).getScope().getName());
+        assertEquals("", scopes.get(0).getScope().getVersion());
+        assertEquals(2, scopes.get(0).getLogRecordsCount());
     }
 }

@@ -86,12 +86,13 @@ final class OtlpLogEncoder {
         Map<List<String>, ScopeLogs.Builder> scopes = new LinkedHashMap<>();
         for (LogEvent event : events) {
             Map<String, Object> attributes = event.getUserAttributesCopy();
-            List<String> scopeKey = Arrays.asList(
-                    firstString(attributes, OtlpAttributes.OTEL_SCOPE_NAME, OtlpAttributes.OTEL_LIBRARY_NAME),
-                    firstString(attributes, OtlpAttributes.OTEL_SCOPE_VERSION, OtlpAttributes.OTEL_LIBRARY_VERSION));
+            String scopeName = firstNonEmpty(attributes, OtlpAttributes.OTEL_SCOPE_NAME, OtlpAttributes.OTEL_LIBRARY_NAME);
+            String scopeVersion = firstNonEmpty(attributes, OtlpAttributes.OTEL_SCOPE_VERSION, OtlpAttributes.OTEL_LIBRARY_VERSION);
+            // Events with no scope name all share the default scope, whatever version they carry
+            List<String> scopeKey = scopeName == null ? Collections.<String>emptyList() : Arrays.asList(scopeName, scopeVersion);
             ScopeLogs.Builder scopeLogs = scopes.get(scopeKey);
             if (scopeLogs == null) {
-                scopeLogs = ScopeLogs.newBuilder().setScope(OtlpAttributes.buildScope(scopeKey.get(0), scopeKey.get(1)));
+                scopeLogs = ScopeLogs.newBuilder().setScope(OtlpAttributes.buildScope(scopeName, scopeVersion));
                 scopes.put(scopeKey, scopeLogs);
             }
             scopeLogs.addLogRecords(buildLogRecord(attributes));
@@ -103,13 +104,18 @@ final class OtlpLogEncoder {
         return ExportLogsServiceRequest.newBuilder().addResourceLogs(resourceLogs).build().toByteArray();
     }
 
-    // Returns the first non-null value among the keys, so that otel.scope.* wins over its otel.library.* alias
-    private static String firstString(Map<String, Object> attributes, String key, String fallbackKey) {
-        Object value = attributes.get(key);
+    // Returns the first value among the keys that isn't null or empty, so that otel.scope.* wins over its otel.library.* alias
+    private static String firstNonEmpty(Map<String, Object> attributes, String key, String fallbackKey) {
+        String value = nonEmpty(attributes.get(key));
+        return value != null ? value : nonEmpty(attributes.get(fallbackKey));
+    }
+
+    private static String nonEmpty(Object value) {
         if (value == null) {
-            value = attributes.get(fallbackKey);
+            return null;
         }
-        return value == null ? null : value.toString();
+        String text = value.toString();
+        return text.isEmpty() ? null : text;
     }
 
     private static LogRecord buildLogRecord(Map<String, Object> attributes) {

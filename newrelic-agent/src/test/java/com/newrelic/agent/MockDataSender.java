@@ -39,6 +39,7 @@ public class MockDataSender implements DataSender {
     private CountDownLatch latch;
     private Map<String, Object> agentSettings;
     private CountDownLatch agentSettingsLatch;
+    private Integer maxPayloadSizeInBytes;
 
     public MockDataSender(DataSenderConfig config) {
         this(config, null);
@@ -59,7 +60,17 @@ public class MockDataSender implements DataSender {
         data.put(COLLECT_TRACES_KEY, true);
         data.put(DATA_REPORT_PERIOD_KEY, 60L);
         data.put(APDEX_T_KEY, 1.0D);
+        if (maxPayloadSizeInBytes != null) {
+            data.put("max_payload_size_in_bytes", maxPayloadSizeInBytes);
+        }
         return data;
+    }
+
+    /**
+     * Makes the connect response include max_payload_size_in_bytes
+     */
+    public void setMaxPayloadSizeInBytes(int maxPayloadSizeInBytes) {
+        this.maxPayloadSizeInBytes = maxPayloadSizeInBytes;
     }
 
     public void setLatch(CountDownLatch latch) {

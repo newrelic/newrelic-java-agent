@@ -722,6 +722,23 @@ public class RPMServiceTest {
     }
 
     @Test(timeout = 30000)
+    public void connectResponseMaxPayloadSizeIsPassedToTheOtlpSender() throws Exception {
+        Map<String, Object> map = createStagingMap(true, false);
+        map.put("app_name", "Test");
+        createServiceManager(AgentConfigImpl.createAgentConfig(map), map);
+        MockDataSenderFactory dataSenderFactory = new MockDataSenderFactory();
+        DataSenderFactory.setDataSenderFactory(dataSenderFactory);
+        RPMService svc = new RPMService(singletonList("OTLP Test App"), null, null, Collections.<AgentConnectionEstablishedListener>emptyList());
+        dataSenderFactory.getLastDataSender().setMaxPayloadSizeInBytes(12345);
+        OtlpDataSender otlpDataSender = mock(OtlpDataSender.class);
+        svc.setOtlpDataSender(otlpDataSender);
+
+        svc.launch();
+
+        verify(otlpDataSender).setMaxPayloadSizeInBytes(12345);
+    }
+
+    @Test(timeout = 30000)
     public void sendProfileData() throws Exception {
         Map<String, Object> map = createStagingMap(true, false);
         map.put("app_name", "Test");

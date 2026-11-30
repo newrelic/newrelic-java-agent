@@ -276,6 +276,42 @@ public class OtlpDataSenderTest {
         verifyMetricRecorded("Supportability/Java/OTLP/MaxPayloadSizeLimit/Logs");
     }
 
+    @Test
+    public void payloadsAreCheckedAgainstTheConnectResponseLimit() throws Exception {
+        OtlpDataSender sender = new OtlpDataSender("otlp.nr-data.net", LICENSE_KEY, false, httpClientWrapper);
+        sender.setMaxPayloadSizeInBytes(20);
+
+        try {
+            sender.sendLogEvents(Collections.<String, Object>emptyMap(), Collections.singletonList(logEvent("a message that compresses to over 20 bytes")));
+            fail("Expected MaxPayloadException");
+        } catch (MaxPayloadException expected) {
+            assertTrue(expected.getMessage().contains("20 bytes"));
+        }
+        verify(httpClientWrapper, never()).execute(any(HttpClientWrapper.Request.class), any(HttpClientWrapper.ExecuteEventHandler.class));
+        verifyMetricRecorded("Supportability/Java/OTLP/MaxPayloadSizeLimit/Logs");
+    }
+
+    @Test
+    public void payloadsUpToTheLimitAreSent() throws Exception {
+        OtlpDataSender sender = new OtlpDataSender("otlp.nr-data.net", LICENSE_KEY, false, httpClientWrapper);
+        // Measure the compressed size of a request, then set the limit to exactly that size
+        sender.sendLogEvents(Collections.<String, Object>emptyMap(), Collections.singletonList(logEvent("hello")));
+        int size = captureRequest().getData().length;
+
+        OtlpDataSender limited = new OtlpDataSender("otlp.nr-data.net", LICENSE_KEY, false, httpClientWrapper);
+        limited.setMaxPayloadSizeInBytes(size);
+        limited.sendLogEvents(Collections.<String, Object>emptyMap(), Collections.singletonList(logEvent("hello")));
+        assertEquals(2, captureRequests(2).size());
+
+        limited.setMaxPayloadSizeInBytes(size - 1);
+        try {
+            limited.sendLogEvents(Collections.<String, Object>emptyMap(), Collections.singletonList(logEvent("hello")));
+            fail("Expected MaxPayloadException");
+        } catch (MaxPayloadException expected) {
+            // a payload larger than the limit is dropped
+        }
+    }
+
     private void assertHttpError(int statusCode, boolean discardHarvestData) throws Exception {
         // This is called for several status codes in one test, and each verification expects its metric to be recorded once
         org.mockito.Mockito.reset(statsService);
