@@ -44,9 +44,9 @@ final class OtlpAttributes {
     static final String OTEL_LIBRARY_NAME = "otel.library.name";
     static final String OTEL_LIBRARY_VERSION = "otel.library.version";
 
-    // New Relic's OTLP ingest keeps at most 4094 characters of a string value (its documentation says 4095), and at most 255 characters of a key.
-    // It also prunes records with more than 128 attributes and Resources with more than 64, so the limits are applied here to make the result predictable.
-    static final int MAX_VALUE_LENGTH = 4094;
+    // New Relic's OTLP ingest truncates a key over 255 characters, and prunes records with more than 128 attributes and Resources with more than 64,
+    // so those limits are applied here to make the result predictable. String values are not truncated: ingest keeps the first 4094 characters in
+    // the field and the rest in a newrelic.ext.<name> blob.
     static final int MAX_KEY_LENGTH = 255;
     static final int MAX_LOG_RECORD_ATTRIBUTES = 128;
     static final int MAX_RESOURCE_ATTRIBUTES = 64;
@@ -88,21 +88,6 @@ final class OtlpAttributes {
             }
         }
         return sanitized == null ? value : sanitized.toString();
-    }
-
-    /**
-     * Truncates a string to {@link #MAX_VALUE_LENGTH} UTF-16 code units, without splitting a surrogate pair.
-     */
-    static String truncate(String value) {
-        if (value.length() <= MAX_VALUE_LENGTH) {
-            return value;
-        }
-        int end = MAX_VALUE_LENGTH;
-        if (Character.isHighSurrogate(value.charAt(end - 1))) {
-            end--;
-        }
-        Agent.LOG.log(Level.FINEST, "Truncating an OTLP string value of {0} characters to {1}", value.length(), end);
-        return value.substring(0, end);
     }
 
     /**
@@ -170,7 +155,7 @@ final class OtlpAttributes {
      */
     static AnyValue buildAnyValue(Object value) {
         if (value instanceof String) {
-            return AnyValue.newBuilder().setStringValue(truncate(sanitize((String) value))).build();
+            return AnyValue.newBuilder().setStringValue(sanitize((String) value)).build();
         } else if (value instanceof Boolean) {
             return AnyValue.newBuilder().setBoolValue((Boolean) value).build();
         } else if (value instanceof Integer || value instanceof Long || value instanceof Short || value instanceof Byte
@@ -181,7 +166,7 @@ final class OtlpAttributes {
             BigInteger bigInteger = (BigInteger) value;
             return bigInteger.bitLength() < Long.SIZE
                     ? AnyValue.newBuilder().setIntValue(bigInteger.longValue()).build()
-                    : AnyValue.newBuilder().setStringValue(truncate(sanitize(bigInteger.toString()))).build();
+                    : AnyValue.newBuilder().setStringValue(sanitize(bigInteger.toString())).build();
         } else if (value instanceof Number) {
             // A float is converted through its shortest decimal form, as it is when serialized to JSON for the collector.
             // Widening it directly would send 1.1f as 1.100000023841858.
@@ -192,7 +177,7 @@ final class OtlpAttributes {
             }
             return AnyValue.newBuilder().setDoubleValue(doubleValue).build();
         } else {
-            return AnyValue.newBuilder().setStringValue(truncate(sanitize(String.valueOf(value)))).build();
+            return AnyValue.newBuilder().setStringValue(sanitize(String.valueOf(value))).build();
         }
     }
 

@@ -103,26 +103,9 @@ public class OtlpAttributesTest {
     }
 
     @Test
-    public void truncateKeepsAtMost4094CharactersAndLeavesShorterValuesAlone() {
-        assertEquals(repeat("a", 4094), OtlpAttributes.truncate(repeat("a", 4094)));
-        assertEquals(repeat("a", 4094), OtlpAttributes.truncate(repeat("a", 5000)));
-        assertEquals("short", OtlpAttributes.truncate("short"));
-    }
-
-    @Test
-    public void truncateDoesNotSplitASurrogatePair() {
-        String emoji = new String(Character.toChars(0x1F600));
-        // 4093 characters followed by a pair: the pair would straddle the limit, so it is removed whole
-        String value = repeat("a", 4093) + emoji + "tail";
-        assertEquals(repeat("a", 4093), OtlpAttributes.truncate(value));
-        // Pairs that end exactly at the limit are kept
-        assertEquals(repeat(emoji, 2047), OtlpAttributes.truncate(repeat(emoji, 3000)));
-    }
-
-    @Test
-    public void buildAnyValueTruncatesStringValues() {
-        assertEquals(4094, OtlpAttributes.buildAnyValue(repeat("a", 10000)).getStringValue().length());
-        assertEquals(4094, OtlpAttributes.buildAnyValue(new StringBuilder(repeat("b", 10000))).getStringValue().length());
+    public void buildAnyValueDoesNotTruncateStringValues() {
+        assertEquals(10000, OtlpAttributes.buildAnyValue(repeat("a", 10000)).getStringValue().length());
+        assertEquals(10000, OtlpAttributes.buildAnyValue(new StringBuilder(repeat("b", 10000))).getStringValue().length());
     }
 
     @Test

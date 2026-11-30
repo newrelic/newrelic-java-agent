@@ -273,7 +273,7 @@ public class OtlpLogEncoderTest {
     }
 
     @Test
-    public void bodyAndAttributeValuesAreCutTo4094Characters() throws Exception {
+    public void longBodyAndAttributeValuesAreSentInFull() throws Exception {
         Map<String, Object> attributes = new HashMap<>();
         attributes.put("message", new String(new char[5000]).replace('\0', 'm'));
         attributes.put("long.attr", new String(new char[5000]).replace('\0', 'v'));
@@ -281,9 +281,9 @@ public class OtlpLogEncoderTest {
 
         LogRecord record = encodeOne(attributes);
 
-        assertEquals(4094, record.getBody().getStringValue().length());
+        assertEquals(5000, record.getBody().getStringValue().length());
         Map<String, Object> result = OtlpTestUtil.toMap(record.getAttributesList());
-        assertEquals(4094, ((String) result.get("long.attr")).length());
+        assertEquals(5000, ((String) result.get("long.attr")).length());
         assertEquals(4094, ((String) result.get("exact.attr")).length());
     }
 
