@@ -57,8 +57,8 @@ public class ContextImplInstrumentationTest {
 
         context.afterRestore(null);
 
-        assertTrue("Customer hook ran", customerResource.restored);
-        assertEquals("Agent was notified before the customer hook ran", 1, customerResource.agentRestoreCountWhenRestored);
+        assertTrue("Hook ran", customerResource.restored);
+        assertEquals("Agent was notified before the hook ran", 1, customerResource.agentRestoreCountWhenRestored);
     }
 
     private static final class RecordingServerlessApi extends NoOpServerlessApi {

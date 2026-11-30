@@ -52,7 +52,7 @@ public interface ServerlessApi {
     boolean isApmLambdaModeEnabled();
 
     /**
-     * Called when AWS Lambda SnapStart restores this environment from a snapshot, before the customer's restore hooks
+     * Called when AWS Lambda SnapStart restores this environment from a snapshot, before the restore hooks
      * run. Environments restored from the same snapshot start with identical state, so anything that must be unique per
      * environment is reset here. Must not throw, since an exception fails the restore.
      */

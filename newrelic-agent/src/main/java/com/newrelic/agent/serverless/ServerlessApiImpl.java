@@ -53,8 +53,7 @@ public class ServerlessApiImpl implements ServerlessApi {
             TransactionGuidFactory.resetSalt();
             Agent.LOG.info("AWS Lambda SnapStart restore detected, reset the trace and span ID salt");
         } catch (RuntimeException e) {
-            Agent.LOG.log(Level.WARNING, e, "Unable to reset the trace and span ID salt after an AWS Lambda SnapStart restore. " +
-                    "Trace and span IDs may repeat across restored environments. Please report this to New Relic support.");
+            Agent.LOG.log(Level.WARNING, e, "Unable to reset the trace and span ID salt after an AWS Lambda SnapStart restore.");
         }
     }
 }
