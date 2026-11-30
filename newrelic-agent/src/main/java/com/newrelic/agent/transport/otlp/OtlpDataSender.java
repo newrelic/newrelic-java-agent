@@ -165,6 +165,11 @@ public class OtlpDataSender {
         }
 
         if (statusCode != HttpResponseCode.OK && statusCode != HttpResponseCode.ACCEPTED) {
+            // As for the collector, these metrics are only recorded for error responses
+            String httpErrorMetric = MessageFormat.format(MetricNames.SUPPORTABILITY_OTLP_HTTP_ERROR, statusCode);
+            statsService.doStatsWork(StatsWorks.getIncrementCounterWork(httpErrorMetric, 1), httpErrorMetric);
+            String attemptsMetric = MessageFormat.format(MetricNames.SUPPORTABILITY_OTLP_ENDPOINT_ATTEMPTS, signalPath);
+            statsService.doStatsWork(StatsWorks.getIncrementCounterWork(attemptsMetric, 1), attemptsMetric);
             Agent.LOG.log(Level.FINEST, "OTLP {0} response body: {1}", signalPath, result.getResponseBody());
             throw HttpError.create(statusCode, url.getHost(), compressedPayload.length);
         }

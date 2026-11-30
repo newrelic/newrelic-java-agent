@@ -20,6 +20,7 @@ import io.opentelemetry.proto.logs.v1.ScopeLogs;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -172,32 +173,53 @@ final class OtlpLogEncoder {
         return TimeUnit.MILLISECONDS.toNanos(value);
     }
 
+    private static final Map<String, Integer> SEVERITY_NUMBERS = buildSeverityNumbers();
+
+    private static Map<String, Integer> buildSeverityNumbers() {
+        Map<String, Integer> numbers = new HashMap<>();
+        putSeverity(numbers, SEVERITY_TRACE, "TRACE", "VERBOSE", "SILLY", "FINEST", "FINER");
+        putSeverity(numbers, SEVERITY_DEBUG, "DEBUG", "FINE", "CONFIG");
+        putSeverity(numbers, SEVERITY_INFO, "INFO", "INFORMATION", "INFORMATIONAL", "HTTP");
+        putSeverity(numbers, SEVERITY_WARN, "WARN", "WARNING");
+        putSeverity(numbers, SEVERITY_ERROR, "ERROR", "SEVERE");
+        putSeverity(numbers, SEVERITY_FATAL, "FATAL", "CRITICAL", "ALERT", "EMERGENCY", "PANIC", "DPANIC");
+        // The textual forms of the other OTel SeverityNumbers, which is how logs from the OpenTelemetry bridge carry their level
+        putSeverity(numbers, 2, "TRACE2");
+        putSeverity(numbers, 3, "TRACE3");
+        putSeverity(numbers, 4, "TRACE4");
+        putSeverity(numbers, 6, "DEBUG2");
+        putSeverity(numbers, 7, "DEBUG3");
+        putSeverity(numbers, 8, "DEBUG4");
+        putSeverity(numbers, 10, "INFO2", "NOTICE");
+        putSeverity(numbers, 11, "INFO3");
+        putSeverity(numbers, 12, "INFO4");
+        putSeverity(numbers, 14, "WARN2");
+        putSeverity(numbers, 15, "WARN3");
+        putSeverity(numbers, 16, "WARN4");
+        putSeverity(numbers, 18, "ERROR2");
+        putSeverity(numbers, 19, "ERROR3");
+        putSeverity(numbers, 20, "ERROR4");
+        putSeverity(numbers, 22, "FATAL2");
+        putSeverity(numbers, 23, "FATAL3");
+        putSeverity(numbers, 24, "FATAL4");
+        return Collections.unmodifiableMap(numbers);
+    }
+
+    private static void putSeverity(Map<String, Integer> numbers, int severityNumber, String... levelNames) {
+        for (String levelName : levelNames) {
+            numbers.put(levelName, severityNumber);
+        }
+    }
+
     /**
-     * Maps log levels from the logging frameworks the agent instruments (log4j, logback, JUL, JBoss logging) to OTLP severity numbers.
+     * Maps log level names, compared case-insensitively, to OTLP severity numbers: the levels of the logging frameworks the agent
+     * instruments (log4j, logback, JUL, JBoss logging) and the textual forms of the OTel SeverityNumbers that the OpenTelemetry bridge records.
+     *
+     * @return the severity number, or {@link #SEVERITY_UNSPECIFIED} if the level name isn't recognized
      */
     static int toSeverityNumber(String level) {
-        switch (level.toUpperCase(Locale.ROOT)) {
-            case "TRACE":
-            case "FINEST":
-            case "FINER":
-                return SEVERITY_TRACE;
-            case "DEBUG":
-            case "FINE":
-            case "CONFIG":
-                return SEVERITY_DEBUG;
-            case "INFO":
-                return SEVERITY_INFO;
-            case "WARN":
-            case "WARNING":
-                return SEVERITY_WARN;
-            case "ERROR":
-            case "SEVERE":
-                return SEVERITY_ERROR;
-            case "FATAL":
-                return SEVERITY_FATAL;
-            default:
-                return SEVERITY_UNSPECIFIED;
-        }
+        Integer severityNumber = SEVERITY_NUMBERS.get(level.toUpperCase(Locale.ROOT));
+        return severityNumber == null ? SEVERITY_UNSPECIFIED : severityNumber;
     }
 
     private static ByteString toIdBytes(Object id, int byteLength) {

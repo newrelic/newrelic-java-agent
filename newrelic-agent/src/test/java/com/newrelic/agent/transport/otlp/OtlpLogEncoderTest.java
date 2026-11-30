@@ -237,6 +237,33 @@ public class OtlpLogEncoderTest {
         assertEquals(OtlpLogEncoder.SEVERITY_UNSPECIFIED, OtlpLogEncoder.toSeverityNumber("UNKNOWN"));
     }
 
+    @Test
+    public void toSeverityNumberMapsEveryNameInTheSpecTables() {
+        Object[][] expected = {
+                { 1, "TRACE", "VERBOSE", "SILLY", "FINEST", "FINER" },
+                { 5, "DEBUG", "FINE", "CONFIG" },
+                { 9, "INFO", "INFORMATION", "INFORMATIONAL", "HTTP" },
+                { 13, "WARN", "WARNING" },
+                { 17, "ERROR", "SEVERE" },
+                { 21, "FATAL", "CRITICAL", "ALERT", "EMERGENCY", "PANIC", "DPANIC" },
+                { 2, "TRACE2" }, { 3, "TRACE3" }, { 4, "TRACE4" },
+                { 6, "DEBUG2" }, { 7, "DEBUG3" }, { 8, "DEBUG4" },
+                { 10, "INFO2", "NOTICE" }, { 11, "INFO3" }, { 12, "INFO4" },
+                { 14, "WARN2" }, { 15, "WARN3" }, { 16, "WARN4" },
+                { 18, "ERROR2" }, { 19, "ERROR3" }, { 20, "ERROR4" },
+                { 22, "FATAL2" }, { 23, "FATAL3" }, { 24, "FATAL4" },
+        };
+        for (Object[] row : expected) {
+            for (int i = 1; i < row.length; i++) {
+                assertEquals((String) row[i], (int) (Integer) row[0], OtlpLogEncoder.toSeverityNumber((String) row[i]));
+            }
+        }
+        assertEquals(13, OtlpLogEncoder.toSeverityNumber("warning"));
+        for (String unrecognized : new String[] { "UNKNOWN", "NONE", "OFF", "ALL", "NOTSET", "banana" }) {
+            assertEquals(unrecognized, OtlpLogEncoder.SEVERITY_UNSPECIFIED, OtlpLogEncoder.toSeverityNumber(unrecognized));
+        }
+    }
+
     private static LogRecord encodeOne(Map<String, Object> attributes) throws Exception {
         LogEvent event = new LogEvent(attributes, 1.0f);
         return ExportLogsServiceRequest.parseFrom(OtlpLogEncoder.encode(Collections.<String, Object>emptyMap(), Collections.singletonList(event)))

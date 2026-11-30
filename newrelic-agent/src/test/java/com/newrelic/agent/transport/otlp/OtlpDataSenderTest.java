@@ -239,6 +239,9 @@ public class OtlpDataSenderTest {
         sender.sendLogEvents(Collections.<String, Object>emptyMap(), Collections.singletonList(logEvent("hello")));
 
         verifyMetricRecorded("Supportability/Java/OTLP/HttpCode/202");
+        // The error metrics are only recorded for error responses
+        verify(statsService, never()).doStatsWork(any(StatsWork.class), eq("Supportability/Java/OTLP/HTTPError/202"));
+        verify(statsService, never()).doStatsWork(any(StatsWork.class), eq("Supportability/Java/OTLP/Logs/Attempts"));
     }
 
     @Test
@@ -274,6 +277,8 @@ public class OtlpDataSenderTest {
     }
 
     private void assertHttpError(int statusCode, boolean discardHarvestData) throws Exception {
+        // This is called for several status codes in one test, and each verification expects its metric to be recorded once
+        org.mockito.Mockito.reset(statsService);
         respondWith(statusCode);
         OtlpDataSender sender = new OtlpDataSender("otlp.nr-data.net",
                 LICENSE_KEY, false, httpClientWrapper);
@@ -284,6 +289,8 @@ public class OtlpDataSenderTest {
             assertEquals(statusCode, expected.getStatusCode());
             assertEquals(discardHarvestData, expected.discardHarvestData());
         }
+        verifyMetricRecorded("Supportability/Java/OTLP/HTTPError/" + statusCode);
+        verifyMetricRecorded("Supportability/Java/OTLP/Logs/Attempts");
     }
 
     private void respondWith(int statusCode) throws Exception {

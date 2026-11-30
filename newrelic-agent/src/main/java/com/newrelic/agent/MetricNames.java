@@ -421,6 +421,8 @@ public class MetricNames {
     public static final String SUPPORTABILITY_OTLP_HTTP_CODE = "Supportability/Java/OTLP/HttpCode/{0}"; // {response code}
     public static final String SUPPORTABILITY_OTLP_PAYLOAD_SIZE_EXCEEDS_MAX = "Supportability/Java/OTLP/MaxPayloadSizeLimit/{0}";
     public static final String SUPPORTABILITY_OTLP_ENDPOINT_DURATION = "Supportability/Java/OTLP/{0}/Duration";
+    public static final String SUPPORTABILITY_OTLP_HTTP_ERROR = "Supportability/Java/OTLP/HTTPError/{0}"; // {response code}
+    public static final String SUPPORTABILITY_OTLP_ENDPOINT_ATTEMPTS = "Supportability/Java/OTLP/{0}/Attempts";
 
     public static final String SUPPORTABILITY_AGENT_CONNECT_BACKOFF_ATTEMPTS = "Supportability/Agent/Collector/Connect/BackoffAttempts";
 
