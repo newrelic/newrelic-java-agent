@@ -8,16 +8,26 @@
 package com.newrelic.agent.transport.otlp;
 
 import io.opentelemetry.proto.common.v1.AnyValue;
+import io.opentelemetry.proto.common.v1.KeyValue;
+import io.opentelemetry.proto.resource.v1.Resource;
 import org.junit.Test;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 public class OtlpAttributesTest {
 
@@ -81,5 +91,91 @@ public class OtlpAttributesTest {
                 java.util.Collections.<String>emptySet()).size());
         assertEquals(0, OtlpAttributes.buildAttributes(java.util.Collections.<String, Object>singletonMap("key", Double.NaN),
                 java.util.Collections.<String>emptySet()).size());
+    }
+
+    private static String repeat(String unit, int count) {
+        StringBuilder builder = new StringBuilder();
+        for (int i = 0; i < count; i++) {
+            builder.append(unit);
+        }
+        return builder.toString();
+    }
+
+    @Test
+    public void truncateKeepsAtMost4094CharactersAndLeavesShorterValuesAlone() {
+        assertEquals(repeat("a", 4094), OtlpAttributes.truncate(repeat("a", 4094)));
+        assertEquals(repeat("a", 4094), OtlpAttributes.truncate(repeat("a", 5000)));
+        assertEquals("short", OtlpAttributes.truncate("short"));
+    }
+
+    @Test
+    public void truncateDoesNotSplitASurrogatePair() {
+        String emoji = new String(Character.toChars(0x1F600));
+        // 4093 characters followed by a pair: the pair would straddle the limit, so it is removed whole
+        String value = repeat("a", 4093) + emoji + "tail";
+        assertEquals(repeat("a", 4093), OtlpAttributes.truncate(value));
+        // Pairs that end exactly at the limit are kept
+        assertEquals(repeat(emoji, 2047), OtlpAttributes.truncate(repeat(emoji, 3000)));
+    }
+
+    @Test
+    public void buildAnyValueTruncatesStringValues() {
+        assertEquals(4094, OtlpAttributes.buildAnyValue(repeat("a", 10000)).getStringValue().length());
+        assertEquals(4094, OtlpAttributes.buildAnyValue(new StringBuilder(repeat("b", 10000))).getStringValue().length());
+    }
+
+    @Test
+    public void buildAttributeDropsKeysOver255Characters() {
+        assertEquals(255, OtlpAttributes.buildAttribute(repeat("k", 255), "v").getKey().length());
+        assertNull(OtlpAttributes.buildAttribute(repeat("k", 256), "v"));
+    }
+
+    @Test
+    public void limitKeepsEverythingWhenWithinTheMaximum() {
+        List<KeyValue> attributes = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            attributes.add(OtlpAttributes.buildAttribute("key" + i, "v"));
+        }
+        assertEquals(attributes, OtlpAttributes.limit(attributes, 3, key -> 0));
+    }
+
+    @Test
+    public void limitDropsTheHighestTierFirstInAStableOrder() {
+        List<KeyValue> attributes = new ArrayList<>();
+        for (String key : new String[] { "c2", "a1", "b2", "a2", "c1", "b1" }) {
+            attributes.add(OtlpAttributes.buildAttribute(key, "v"));
+        }
+        // Keys that end in 1 are tier 1 and kept first. Of the tier 2 keys, the last in key order is dropped first.
+        List<KeyValue> kept = OtlpAttributes.limit(attributes, 4, key -> key.endsWith("1") ? 1 : 2);
+        List<String> keys = new ArrayList<>();
+        for (KeyValue keyValue : kept) {
+            keys.add(keyValue.getKey());
+        }
+        assertEquals(java.util.Arrays.asList("a1", "b1", "c1", "a2"), keys);
+    }
+
+    @Test
+    public void buildResourceKeepsRequiredAttributesAndDropsDisplayHostThenTagsWhenOver64() {
+        Map<String, Object> attributes = new LinkedHashMap<>();
+        attributes.put("service.name", "My App");
+        attributes.put("instrumentation.provider", "apm");
+        attributes.put("entity.guid", "guid");
+        attributes.put("entity.name", "My App");
+        attributes.put("hostname", "host-1");
+        attributes.put("host.displayName", "display");
+        for (int i = 0; i < 70; i++) {
+            attributes.put(String.format("tags.label%02d", i), "v");
+        }
+
+        Resource resource = OtlpAttributes.buildResource(attributes);
+
+        Map<String, Object> result = OtlpTestUtil.toMap(resource.getAttributesList());
+        assertEquals(64, result.size());
+        for (String required : new String[] { "service.name", "instrumentation.provider", "entity.guid", "entity.name", "hostname" }) {
+            assertTrue(required, result.containsKey(required));
+        }
+        assertFalse(result.containsKey("host.displayName"));
+        assertTrue(result.containsKey("tags.label00"));
+        assertFalse(result.containsKey("tags.label69"));
     }
 }

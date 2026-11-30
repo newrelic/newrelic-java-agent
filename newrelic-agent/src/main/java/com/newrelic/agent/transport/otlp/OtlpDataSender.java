@@ -41,13 +41,14 @@ import java.util.zip.GZIPOutputStream;
  * Sends log events to an OTLP/HTTP endpoint using binary protobuf encoding and gzip compression.
  * <p>
  * Unlike {@link DataSenderImpl}, this sender doesn't use the New Relic collector protocol: there is no agent run id, and
- * the license key is sent in the {@code api-key} header rather than the query string. The license key is only sent to
- * New Relic endpoints, so that it isn't disclosed when data is exported to a third party OTLP endpoint.
+ * the license key is sent in the {@code api-key} header rather than the query string. Logs are only sent to New Relic
+ * endpoints, so that neither the license key nor log data is disclosed to a third party OTLP endpoint.
  */
 public class OtlpDataSender {
 
     // Signal names used in supportability metrics and log messages
     static final String HTTPS = "https://";
+    static final String HTTPS_PROTOCOL = "https";
     static final String LOGS_PATH = "/v1/logs";
     static final String LOGS_SIGNAL = "Logs";
     // The name that selects OTLP logs in audit_mode.endpoints, alongside the collector method names
@@ -56,6 +57,7 @@ public class OtlpDataSender {
     static final String CONTENT_TYPE_PROTOBUF = "application/x-protobuf";
     static final String API_KEY_HEADER = "api-key";
     static final String NR_DATA_NET_HOST_SUFFIX = ".nr-data.net";
+    static final String NEW_RELIC_COM_HOST = "newrelic.com";
     static final String NEW_RELIC_COM_HOST_SUFFIX = ".newrelic.com";
 
     // New Relic rejects OTLP payloads that are 10^6 bytes or larger after compression
@@ -68,6 +70,8 @@ public class OtlpDataSender {
     // The last audit mode that was logged, so that only changes are logged. Null until the first send.
     private volatile Boolean loggedAuditMode;
     private final URL logsUrl;
+    // Whether logsUrl is a New Relic host. Logs are never sent to any other host, so that neither the license key nor log data leave for a third party.
+    private final boolean newRelicEndpoint;
     private final Map<String, String> logsRequestHeaders;
 
     public OtlpDataSender(String host, String licenseKey, boolean auditMode, HttpClientWrapper httpClientWrapper)
@@ -83,29 +87,36 @@ public class OtlpDataSender {
         this.httpClientWrapper = httpClientWrapper;
         this.auditMode = auditMode;
         this.logsUrl = new URL(HTTPS + host + LOGS_PATH);
-        this.logsRequestHeaders = buildRequestHeaders(logsUrl, licenseKey);
+        this.newRelicEndpoint = HTTPS_PROTOCOL.equals(logsUrl.getProtocol()) && isNewRelicHost(logsUrl.getHost());
+        if (!newRelicEndpoint) {
+            Agent.LOG.log(Level.INFO, "Not sending logs to {0} because it isn't a New Relic OTLP endpoint. Log events will be dropped.", logsUrl);
+        }
+        this.logsRequestHeaders = buildRequestHeaders(newRelicEndpoint, licenseKey);
     }
 
-    private static Map<String, String> buildRequestHeaders(URL url, String licenseKey) {
+    private static Map<String, String> buildRequestHeaders(boolean newRelicEndpoint, String licenseKey) {
         Map<String, String> headers = new HashMap<>();
         headers.put(CONTENT_TYPE_HEADER, CONTENT_TYPE_PROTOBUF);
-        if (licenseKey != null) {
-            if (isNewRelicHost(url.getHost())) {
-                headers.put(API_KEY_HEADER, licenseKey);
-            } else {
-                Agent.LOG.log(Level.INFO, "Not sending the license key to {0} because it isn't a New Relic OTLP endpoint.", url);
-            }
+        if (licenseKey != null && newRelicEndpoint) {
+            headers.put(API_KEY_HEADER, licenseKey);
         }
         return Collections.unmodifiableMap(headers);
     }
 
     static boolean isNewRelicHost(String host) {
-        return host != null &&
-                (host.toLowerCase(Locale.ROOT).endsWith(NR_DATA_NET_HOST_SUFFIX) || host.toLowerCase(Locale.ROOT).endsWith(NEW_RELIC_COM_HOST_SUFFIX));
+        if (host == null) {
+            return false;
+        }
+        String lowerCaseHost = host.toLowerCase(Locale.ROOT);
+        return lowerCaseHost.equals(NEW_RELIC_COM_HOST) || lowerCaseHost.endsWith(NEW_RELIC_COM_HOST_SUFFIX) || lowerCaseHost.endsWith(NR_DATA_NET_HOST_SUFFIX);
     }
 
     public void sendLogEvents(Map<String, ?> resourceAttributes, Collection<? extends LogEvent> events) throws Exception {
         if (events.isEmpty()) {
+            return;
+        }
+        if (!newRelicEndpoint) {
+            Agent.LOG.log(Level.FINE, "Dropping {0} log event(s) because {1} isn't a New Relic OTLP endpoint", events.size(), logsUrl.getHost());
             return;
         }
         send(LOGS_SIGNAL, logsUrl, logsRequestHeaders, OtlpLogEncoder.encode(resourceAttributes, events), events.size());

@@ -60,7 +60,24 @@ final class OtlpLogEncoder {
     private static final Set<String> NATIVE_FIELD_ATTRIBUTES = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
             MESSAGE, TIMESTAMP, AppLoggingUtils.TRACE_ID, AppLoggingUtils.SPAN_ID, EVENT_NAME)));
 
+    // Attributes that must not be dropped before the others when a record has too many: the level, and the scope attributes that are also kept as attributes
+    private static final Set<String> PROTECTED_ATTRIBUTES = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+            LEVEL, OtlpAttributes.OTEL_SCOPE_NAME, OtlpAttributes.OTEL_SCOPE_VERSION, OtlpAttributes.OTEL_LIBRARY_NAME, OtlpAttributes.OTEL_LIBRARY_VERSION)));
+    // Attributes the agent adds to log events. Any other attribute comes from the application, such as MDC context data.
+    private static final Set<String> AGENT_ATTRIBUTES = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+            AppLoggingUtils.INSTRUMENTATION.getKey(), AppLoggingUtils.ERROR_MESSAGE.getKey(), AppLoggingUtils.ERROR_CLASS.getKey(),
+            AppLoggingUtils.ERROR_STACK.getKey(), AppLoggingUtils.THREAD_NAME.getKey(), AppLoggingUtils.THREAD_ID.getKey(),
+            AppLoggingUtils.LOGGER_NAME.getKey(), AppLoggingUtils.LOGGER_FQCN.getKey())));
+
     private OtlpLogEncoder() {
+    }
+
+    // Context attributes are dropped first, then the agent's own attributes, and the protected ones last
+    private static int logRecordTier(String key) {
+        if (PROTECTED_ATTRIBUTES.contains(key)) {
+            return 0;
+        }
+        return AGENT_ATTRIBUTES.contains(key) ? 1 : 2;
     }
 
     static byte[] encode(Map<String, ?> resourceAttributes, Collection<? extends LogEvent> events) {
@@ -120,7 +137,8 @@ final class OtlpLogEncoder {
             builder.setBody(body);
         }
 
-        builder.addAllAttributes(OtlpAttributes.buildAttributes(attributes, NATIVE_FIELD_ATTRIBUTES));
+        builder.addAllAttributes(OtlpAttributes.limit(OtlpAttributes.buildAttributes(attributes, NATIVE_FIELD_ATTRIBUTES),
+                OtlpAttributes.MAX_LOG_RECORD_ATTRIBUTES, OtlpLogEncoder::logRecordTier));
 
         ByteString traceId = toIdBytes(attributes.get(AppLoggingUtils.TRACE_ID), OtlpAttributes.TRACE_ID_BYTES);
         if (traceId != null) {

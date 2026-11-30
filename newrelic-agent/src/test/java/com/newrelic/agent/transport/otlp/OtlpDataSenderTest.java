@@ -185,13 +185,22 @@ public class OtlpDataSenderTest {
     }
 
     @Test
-    public void licenseKeyIsOnlySentToNewRelicEndpoints() throws Exception {
+    public void logsAreNotSentToNonNewRelicHosts() throws Exception {
         OtlpDataSender sender = new OtlpDataSender("unused.example.com", LICENSE_KEY, false, httpClientWrapper);
 
         sender.sendLogEvents(Collections.<String, Object>emptyMap(), Collections.singletonList(logEvent("hello")));
 
+        verify(httpClientWrapper, never()).execute(any(HttpClientWrapper.Request.class), any(HttpClientWrapper.ExecuteEventHandler.class));
+    }
+
+    @Test
+    public void licenseKeyIsSentToNewRelicEndpoints() throws Exception {
+        OtlpDataSender sender = new OtlpDataSender("collector.newrelic.com", LICENSE_KEY, false, httpClientWrapper);
+
+        sender.sendLogEvents(Collections.<String, Object>emptyMap(), Collections.singletonList(logEvent("hello")));
+
         List<HttpClientWrapper.Request> requests = captureRequests(1);
-        assertFalse(requests.get(0).getRequestMetadata().containsKey("api-key"));
+        assertEquals(LICENSE_KEY, requests.get(0).getRequestMetadata().get("api-key"));
         assertEquals("application/x-protobuf", requests.get(0).getRequestMetadata().get("Content-Type"));
     }
 
@@ -200,6 +209,12 @@ public class OtlpDataSenderTest {
         assertTrue(OtlpDataSender.isNewRelicHost("otlp.nr-data.net"));
         assertTrue(OtlpDataSender.isNewRelicHost("OTLP.EU01.NR-DATA.NET"));
         assertTrue(OtlpDataSender.isNewRelicHost("gov-otlp.nr-data.net"));
+        assertTrue(OtlpDataSender.isNewRelicHost("newrelic.com"));
+        assertTrue(OtlpDataSender.isNewRelicHost("collector.newrelic.com"));
+        assertTrue(OtlpDataSender.isNewRelicHost("COLLECTOR.EU01.NR-DATA.NET"));
+        assertFalse(OtlpDataSender.isNewRelicHost("evilnewrelic.com"));
+        assertFalse(OtlpDataSender.isNewRelicHost("newrelic.com.evil.com"));
+        assertFalse(OtlpDataSender.isNewRelicHost("nr-data.net"));
         assertFalse(OtlpDataSender.isNewRelicHost("nr-data.net.example.com"));
         assertFalse(OtlpDataSender.isNewRelicHost("localhost"));
         assertFalse(OtlpDataSender.isNewRelicHost(null));

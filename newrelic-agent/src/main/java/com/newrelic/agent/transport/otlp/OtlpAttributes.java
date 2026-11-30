@@ -15,12 +15,17 @@ import io.opentelemetry.proto.resource.v1.Resource;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.ToIntFunction;
+import java.util.logging.Level;
 
 /**
  * Builds OTLP messages shared by every signal: {@code KeyValue}, {@code AnyValue}, {@code Resource} and
@@ -39,7 +44,58 @@ final class OtlpAttributes {
     static final String OTEL_LIBRARY_NAME = "otel.library.name";
     static final String OTEL_LIBRARY_VERSION = "otel.library.version";
 
+    // New Relic's OTLP ingest keeps at most 4094 characters of a string value (its documentation says 4095), and at most 255 characters of a key.
+    // It also prunes records with more than 128 attributes and Resources with more than 64, so the limits are applied here to make the result predictable.
+    static final int MAX_VALUE_LENGTH = 4094;
+    static final int MAX_KEY_LENGTH = 255;
+    static final int MAX_LOG_RECORD_ATTRIBUTES = 128;
+    static final int MAX_RESOURCE_ATTRIBUTES = 64;
+
+    // Resource attributes that are never dropped before the others
+    private static final Set<String> REQUIRED_RESOURCE_ATTRIBUTES = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+            "entity.guid", "entity.name", "hostname", SERVICE_NAME, "instrumentation.provider")));
+    private static final String DISPLAY_HOST = "host.displayName";
+
     private OtlpAttributes() {
+    }
+
+    /**
+     * Truncates a string to {@link #MAX_VALUE_LENGTH} UTF-16 code units, without splitting a surrogate pair.
+     */
+    static String truncate(String value) {
+        if (value.length() <= MAX_VALUE_LENGTH) {
+            return value;
+        }
+        int end = MAX_VALUE_LENGTH;
+        if (Character.isHighSurrogate(value.charAt(end - 1))) {
+            end--;
+        }
+        Agent.LOG.log(Level.FINEST, "Truncating an OTLP string value of {0} characters to {1}", value.length(), end);
+        return value.substring(0, end);
+    }
+
+    /**
+     * Keeps at most {@code max} attributes. When there are more, attributes are dropped from the highest tier first, and
+     * in reverse key order within a tier, so that the same attributes are always dropped.
+     *
+     * @param tier the drop priority of a key: attributes with a lower tier are kept in preference to those with a higher one
+     */
+    static List<KeyValue> limit(List<KeyValue> attributes, int max, ToIntFunction<String> tier) {
+        if (attributes.size() <= max) {
+            return attributes;
+        }
+        List<KeyValue> sorted = new ArrayList<>(attributes);
+        sorted.sort(Comparator.<KeyValue>comparingInt(attribute -> tier.applyAsInt(attribute.getKey())).thenComparing(KeyValue::getKey));
+        Agent.LOG.log(Level.FINE, "Dropping {0} OTLP attribute(s) over the limit of {1}", sorted.size() - max, max);
+        return new ArrayList<>(sorted.subList(0, max));
+    }
+
+    // Required attributes first, then tags.* labels and anything else, with host.displayName dropped first
+    private static int resourceTier(String key) {
+        if (REQUIRED_RESOURCE_ATTRIBUTES.contains(key)) {
+            return 0;
+        }
+        return DISPLAY_HOST.equals(key) ? 2 : 1;
     }
 
     /**
@@ -65,6 +121,11 @@ final class OtlpAttributes {
         if (key == null || value == null) {
             return null;
         }
+        if (key.length() > MAX_KEY_LENGTH) {
+            Agent.LOG.log(Level.FINEST, "Dropping an OTLP attribute because its key is longer than {0} characters: {1}...", MAX_KEY_LENGTH,
+                    key.substring(0, 50));
+            return null;
+        }
         AnyValue anyValue = buildAnyValue(value);
         return anyValue == null ? null : KeyValue.newBuilder().setKey(key).setValue(anyValue).build();
     }
@@ -77,7 +138,7 @@ final class OtlpAttributes {
      */
     static AnyValue buildAnyValue(Object value) {
         if (value instanceof String) {
-            return AnyValue.newBuilder().setStringValue((String) value).build();
+            return AnyValue.newBuilder().setStringValue(truncate((String) value)).build();
         } else if (value instanceof Boolean) {
             return AnyValue.newBuilder().setBoolValue((Boolean) value).build();
         } else if (value instanceof Integer || value instanceof Long || value instanceof Short || value instanceof Byte
@@ -88,7 +149,7 @@ final class OtlpAttributes {
             BigInteger bigInteger = (BigInteger) value;
             return bigInteger.bitLength() < Long.SIZE
                     ? AnyValue.newBuilder().setIntValue(bigInteger.longValue()).build()
-                    : AnyValue.newBuilder().setStringValue(bigInteger.toString()).build();
+                    : AnyValue.newBuilder().setStringValue(truncate(bigInteger.toString())).build();
         } else if (value instanceof Number) {
             double doubleValue = ((Number) value).doubleValue();
             // NaN and infinities carry no useful meaning, so they are omitted
@@ -97,13 +158,14 @@ final class OtlpAttributes {
             }
             return AnyValue.newBuilder().setDoubleValue(doubleValue).build();
         } else {
-            return AnyValue.newBuilder().setStringValue(String.valueOf(value)).build();
+            return AnyValue.newBuilder().setStringValue(truncate(String.valueOf(value))).build();
         }
     }
 
     static Resource buildResource(Map<String, ?> resourceAttributes) {
         return Resource.newBuilder()
-                .addAllAttributes(buildAttributes(resourceAttributes, Collections.<String>emptySet()))
+                .addAllAttributes(limit(buildAttributes(resourceAttributes, Collections.<String>emptySet()), MAX_RESOURCE_ATTRIBUTES,
+                        OtlpAttributes::resourceTier))
                 .build();
     }
 

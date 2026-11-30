@@ -236,4 +236,60 @@ public class OtlpLogEncoderTest {
         assertEquals(OtlpLogEncoder.SEVERITY_FATAL, OtlpLogEncoder.toSeverityNumber("FATAL"));
         assertEquals(OtlpLogEncoder.SEVERITY_UNSPECIFIED, OtlpLogEncoder.toSeverityNumber("UNKNOWN"));
     }
+
+    private static LogRecord encodeOne(Map<String, Object> attributes) throws Exception {
+        LogEvent event = new LogEvent(attributes, 1.0f);
+        return ExportLogsServiceRequest.parseFrom(OtlpLogEncoder.encode(Collections.<String, Object>emptyMap(), Collections.singletonList(event)))
+                .getResourceLogs(0).getScopeLogs(0).getLogRecords(0);
+    }
+
+    @Test
+    public void bodyAndAttributeValuesAreCutTo4094Characters() throws Exception {
+        Map<String, Object> attributes = new HashMap<>();
+        attributes.put("message", new String(new char[5000]).replace('\0', 'm'));
+        attributes.put("long.attr", new String(new char[5000]).replace('\0', 'v'));
+        attributes.put("exact.attr", new String(new char[4094]).replace('\0', 'e'));
+
+        LogRecord record = encodeOne(attributes);
+
+        assertEquals(4094, record.getBody().getStringValue().length());
+        Map<String, Object> result = OtlpTestUtil.toMap(record.getAttributesList());
+        assertEquals(4094, ((String) result.get("long.attr")).length());
+        assertEquals(4094, ((String) result.get("exact.attr")).length());
+    }
+
+    @Test
+    public void recordsOver128AttributesDropContextAttributesFirstAndKeepLevelAndScope() throws Exception {
+        Map<String, Object> attributes = new HashMap<>();
+        attributes.put("level", "INFO");
+        attributes.put("otel.scope.name", "scope");
+        attributes.put("otel.library.name", "scope");
+        attributes.put("thread.name", "main");
+        for (int i = 0; i < 140; i++) {
+            attributes.put(String.format("context.key%03d", i), "v");
+        }
+
+        LogRecord record = encodeOne(attributes);
+
+        Map<String, Object> result = OtlpTestUtil.toMap(record.getAttributesList());
+        assertEquals(128, result.size());
+        assertTrue(result.containsKey("level"));
+        assertTrue(result.containsKey("otel.scope.name"));
+        assertTrue(result.containsKey("otel.library.name"));
+        assertTrue(result.containsKey("thread.name"));
+        assertTrue(result.containsKey("context.key000"));
+        assertFalse(result.containsKey("context.key139"));
+    }
+
+    @Test
+    public void attributeKeysOver255CharactersAreDropped() throws Exception {
+        Map<String, Object> attributes = new HashMap<>();
+        attributes.put(new String(new char[256]).replace('\0', 'k'), "dropped");
+        attributes.put(new String(new char[255]).replace('\0', 'k'), "kept");
+
+        Map<String, Object> result = OtlpTestUtil.toMap(encodeOne(attributes).getAttributesList());
+
+        assertEquals(1, result.size());
+        assertEquals("kept", result.values().iterator().next());
+    }
 }
