@@ -208,4 +208,19 @@ public class OtlpAttributesTest {
         assertTrue(decoded.contains("a\uFFFDb"));
         assertFalse(decoded.contains("?"));
     }
+
+    @Test
+    public void floatsAreSentAsTheirShortestDecimalValue() {
+        assertEquals(1.1, OtlpAttributes.buildAnyValue(1.1f).getDoubleValue(), 0.0);
+        assertEquals(AnyValue.ValueCase.DOUBLE_VALUE, OtlpAttributes.buildAnyValue(0.1f).getValueCase());
+        assertEquals(0.1, OtlpAttributes.buildAnyValue(0.1f).getDoubleValue(), 0.0);
+        assertEquals(3.4028235E38, OtlpAttributes.buildAnyValue(Float.MAX_VALUE).getDoubleValue(), 0.0);
+    }
+
+    @Test
+    public void nonFiniteFloatsAreOmitted() {
+        assertNull(OtlpAttributes.buildAnyValue(Float.NaN));
+        assertNull(OtlpAttributes.buildAnyValue(Float.POSITIVE_INFINITY));
+        assertNull(OtlpAttributes.buildAnyValue(Float.NEGATIVE_INFINITY));
+    }
 }

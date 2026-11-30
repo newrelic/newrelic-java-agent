@@ -183,7 +183,9 @@ final class OtlpAttributes {
                     ? AnyValue.newBuilder().setIntValue(bigInteger.longValue()).build()
                     : AnyValue.newBuilder().setStringValue(truncate(sanitize(bigInteger.toString()))).build();
         } else if (value instanceof Number) {
-            double doubleValue = ((Number) value).doubleValue();
+            // A float is converted through its shortest decimal form, as it is when serialized to JSON for the collector.
+            // Widening it directly would send 1.1f as 1.100000023841858.
+            double doubleValue = value instanceof Float ? Double.parseDouble(value.toString()) : ((Number) value).doubleValue();
             // NaN and infinities carry no useful meaning, so they are omitted
             if (Double.isNaN(doubleValue) || Double.isInfinite(doubleValue)) {
                 return null;
