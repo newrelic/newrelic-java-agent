@@ -27,6 +27,7 @@ import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 public class OtlpAttributesTest {
@@ -177,5 +178,34 @@ public class OtlpAttributesTest {
         assertFalse(result.containsKey("host.displayName"));
         assertTrue(result.containsKey("tags.label00"));
         assertFalse(result.containsKey("tags.label69"));
+    }
+
+    @Test
+    public void sanitizeReplacesEachUnpairedSurrogateWithTheReplacementCharacter() {
+        assertEquals("a\uFFFDb", OtlpAttributes.sanitize("a\uD800b"));
+        assertEquals("a\uFFFDb", OtlpAttributes.sanitize("a\uDC00b"));
+        assertEquals("tail\uFFFD", OtlpAttributes.sanitize("tail\uD800"));
+        assertEquals("\uFFFD\uFFFD", OtlpAttributes.sanitize("\uDC00\uD800"));
+        // A low surrogate followed by a high one is two unpaired characters, not a pair
+        assertEquals("\uFFFDx\uFFFD", OtlpAttributes.sanitize("\uDC00x\uD800"));
+    }
+
+    @Test
+    public void sanitizeKeepsValidPairsAndStringsWithoutSurrogates() {
+        String emoji = new String(Character.toChars(0x1F600));
+        assertEquals("ok" + emoji + "ok", OtlpAttributes.sanitize("ok" + emoji + "ok"));
+        assertEquals("a\uFFFD" + emoji + "b", OtlpAttributes.sanitize("a\uD800" + emoji + "b"));
+        String plain = "plain text";
+        assertSame(plain, OtlpAttributes.sanitize(plain));
+    }
+
+    @Test
+    public void unpairedSurrogatesAreEncodedAsTheReplacementCharacterNotAQuestionMark() {
+        byte[] bytes = OtlpAttributes.buildAttribute("k\uD800", "a\uDC00b").toByteArray();
+
+        String decoded = new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(decoded.contains("k\uFFFD"));
+        assertTrue(decoded.contains("a\uFFFDb"));
+        assertFalse(decoded.contains("?"));
     }
 }

@@ -135,7 +135,7 @@ final class OtlpLogEncoder {
             if (severityNumber != SEVERITY_UNSPECIFIED) {
                 builder.setSeverityNumberValue(severityNumber);
             }
-            builder.setSeverityText(levelText);
+            builder.setSeverityText(OtlpAttributes.sanitize(levelText));
         }
 
         Object message = attributes.get(MESSAGE);
@@ -160,7 +160,7 @@ final class OtlpLogEncoder {
         if (eventName != null && !eventName.toString().isEmpty()) {
             builder.setUnknownFields(UnknownFieldSet.newBuilder()
                     .addField(EVENT_NAME_FIELD_NUMBER, UnknownFieldSet.Field.newBuilder()
-                            .addLengthDelimited(ByteString.copyFromUtf8(eventName.toString()))
+                            .addLengthDelimited(ByteString.copyFromUtf8(OtlpAttributes.sanitize(eventName.toString())))
                             .build())
                     .build());
         }

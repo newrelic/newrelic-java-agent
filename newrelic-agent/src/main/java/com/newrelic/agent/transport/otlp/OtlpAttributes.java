@@ -60,6 +60,37 @@ final class OtlpAttributes {
     }
 
     /**
+     * Replaces each unpaired surrogate, which can't be encoded as UTF-8, with U+FFFD. protobuf-java would otherwise write a
+     * '?', and some runtimes also log a warning with a stack trace for every such string.
+     *
+     * @return the same string if it has no unpaired surrogates
+     */
+    static String sanitize(String value) {
+        StringBuilder sanitized = null;
+        int length = value.length();
+        for (int i = 0; i < length; i++) {
+            char c = value.charAt(i);
+            boolean unpaired;
+            if (Character.isHighSurrogate(c) && i + 1 < length && Character.isLowSurrogate(value.charAt(i + 1))) {
+                // A valid pair: keep both characters
+                if (sanitized != null) {
+                    sanitized.append(c).append(value.charAt(i + 1));
+                }
+                i++;
+                continue;
+            }
+            unpaired = Character.isSurrogate(c);
+            if (unpaired && sanitized == null) {
+                sanitized = new StringBuilder(length).append(value, 0, i);
+            }
+            if (sanitized != null) {
+                sanitized.append(unpaired ? '\uFFFD' : c);
+            }
+        }
+        return sanitized == null ? value : sanitized.toString();
+    }
+
+    /**
      * Truncates a string to {@link #MAX_VALUE_LENGTH} UTF-16 code units, without splitting a surrogate pair.
      */
     static String truncate(String value) {
@@ -121,6 +152,7 @@ final class OtlpAttributes {
         if (key == null || value == null) {
             return null;
         }
+        key = sanitize(key);
         if (key.length() > MAX_KEY_LENGTH) {
             Agent.LOG.log(Level.FINEST, "Dropping an OTLP attribute because its key is longer than {0} characters: {1}...", MAX_KEY_LENGTH,
                     key.substring(0, 50));
@@ -138,7 +170,7 @@ final class OtlpAttributes {
      */
     static AnyValue buildAnyValue(Object value) {
         if (value instanceof String) {
-            return AnyValue.newBuilder().setStringValue(truncate((String) value)).build();
+            return AnyValue.newBuilder().setStringValue(truncate(sanitize((String) value))).build();
         } else if (value instanceof Boolean) {
             return AnyValue.newBuilder().setBoolValue((Boolean) value).build();
         } else if (value instanceof Integer || value instanceof Long || value instanceof Short || value instanceof Byte
@@ -149,7 +181,7 @@ final class OtlpAttributes {
             BigInteger bigInteger = (BigInteger) value;
             return bigInteger.bitLength() < Long.SIZE
                     ? AnyValue.newBuilder().setIntValue(bigInteger.longValue()).build()
-                    : AnyValue.newBuilder().setStringValue(truncate(bigInteger.toString())).build();
+                    : AnyValue.newBuilder().setStringValue(truncate(sanitize(bigInteger.toString()))).build();
         } else if (value instanceof Number) {
             double doubleValue = ((Number) value).doubleValue();
             // NaN and infinities carry no useful meaning, so they are omitted
@@ -158,7 +190,7 @@ final class OtlpAttributes {
             }
             return AnyValue.newBuilder().setDoubleValue(doubleValue).build();
         } else {
-            return AnyValue.newBuilder().setStringValue(truncate(String.valueOf(value))).build();
+            return AnyValue.newBuilder().setStringValue(truncate(sanitize(String.valueOf(value)))).build();
         }
     }
 
@@ -175,10 +207,10 @@ final class OtlpAttributes {
      */
     static InstrumentationScope buildScope(String libraryName, String libraryVersion) {
         boolean hasLibraryName = libraryName != null && !libraryName.isEmpty();
-        InstrumentationScope.Builder builder = InstrumentationScope.newBuilder().setName(hasLibraryName ? libraryName : SCOPE_NAME);
+        InstrumentationScope.Builder builder = InstrumentationScope.newBuilder().setName(hasLibraryName ? sanitize(libraryName) : SCOPE_NAME);
         String version = hasLibraryName ? libraryVersion : Agent.getVersion();
         if (version != null) {
-            builder.setVersion(version);
+            builder.setVersion(sanitize(version));
         }
         return builder.build();
     }

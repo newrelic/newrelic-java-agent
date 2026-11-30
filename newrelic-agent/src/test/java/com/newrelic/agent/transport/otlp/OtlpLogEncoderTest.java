@@ -381,4 +381,22 @@ public class OtlpLogEncoderTest {
         assertEquals("", scopes.get(0).getScope().getVersion());
         assertEquals(2, scopes.get(0).getLogRecordsCount());
     }
+
+    @Test
+    public void lonelySurrogatesInTheBodyLevelAndEventNameAreReplaced() throws Exception {
+        Map<String, Object> attributes = new HashMap<>();
+        attributes.put("message", "m\uD800sg");
+        attributes.put("level", "IN\uDC00FO");
+        attributes.put("event.name", "ev\uD800ent");
+
+        byte[] bytes = OtlpLogEncoder.encode(Collections.<String, Object>emptyMap(),
+                Collections.singletonList(new LogEvent(attributes, 1.0f)));
+        LogRecord record = ExportLogsServiceRequest.parseFrom(bytes).getResourceLogs(0).getScopeLogs(0).getLogRecords(0);
+
+        assertEquals("m\uFFFDsg", record.getBody().getStringValue());
+        assertEquals("IN\uFFFDFO", record.getSeverityText());
+        assertFalse(new String(bytes, java.nio.charset.StandardCharsets.UTF_8).contains("?"));
+        // event_name is field 12, tag byte 0x62, written as an unknown field by the pinned classes
+        assertTrue(new String(bytes, java.nio.charset.StandardCharsets.UTF_8).contains("ev\uFFFDent"));
+    }
 }
