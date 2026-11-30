@@ -1,6 +1,7 @@
 package util;
 
 import com.newrelic.agent.bridge.AgentBridge;
+import com.newrelic.agent.bridge.Token;
 import com.newrelic.agent.bridge.Transaction;
 
 import java.text.MessageFormat;
@@ -14,8 +15,11 @@ public class TokenAndRefUtils {
         if (tokenAndRefCount == null) {
             Transaction tx = AgentBridge.getAgent().getTransaction(false);
             if (tx != null) {
-                tokenAndRefCount = new AgentBridge.TokenAndRefCount(tx.getToken(),
-                        AgentBridge.getAgent().getTracedMethod(), new AtomicInteger(1));
+                Token token = tx.getToken("java.completable-future-jdk11:TokenAndRefUtils.getThreadTokenAndRefCount");
+                if (token.isActive()) {
+                    tokenAndRefCount = new AgentBridge.TokenAndRefCount(token,
+                            AgentBridge.getAgent().getTracedMethod(), new AtomicInteger(1));
+                }
             }
         } else {
             tokenAndRefCount.refCount.incrementAndGet();
@@ -36,7 +40,7 @@ public class TokenAndRefUtils {
             AgentBridge.activeToken.set(tokenAndRefCount);
             tokenAndRefCount.token.link();
         } else if(tokenAndRefCount != null && transaction != null) {
-          tokenAndRefCount.token = transaction.getToken();
+          tokenAndRefCount.token = transaction.getToken("java.completable-future-jdk11:TokenAndRefUtils.setThreadTokenAndRefCount");
           tokenAndRefCount.token.link();
           tokenAndRefCount.refCount = new AtomicInteger(1);
         }

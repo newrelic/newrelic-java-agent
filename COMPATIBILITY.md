@@ -69,10 +69,10 @@ This version of the Java Agent supports Java versions 8 - 27.
     * Scala 3: 3.4.0 to latest
   * OpenTelemetry 1.26.0-alpha to latest
   * Pekko 1.0.0 to latest
-  * Pekko Http 1.0.0 to latest
+  * Pekko Http 1.0.0 to 2.0.0 (exclusive)
     * Scala 2.13: 1.0.0 to latest
     * Scala 3: 1.0.0 to latest
-  * Pekko Http Core 1.0.0 to latest
+  * Pekko Http Core 1.0.0 to 2.0.0 (exclusive)
     * Scala 2.13: 1.0.0 to latest
     * Scala 3: 1.0.0 to latest
   * Play 2.4.0-M3 to latest
@@ -190,7 +190,7 @@ This version of the Java Agent supports Java versions 8 - 27.
   * Jedis 1.4.0 to latest
   * jTDS 1.2 to latest
   * Lettuce 4.2.1.Final to latest
-  * MariaDB Java Client (3.0.2-rc,) to latest
+  * MariaDB Java Client (3.0.2-rc,3.5.11) to latest
   * MariaDB R2DBC 1.0.2 to latest
   * MongoDB 4.2.0 to 5.6.0 (exclusive)
   * MongoDB async clients 3.4.0 to 4.2.0 (exclusive)
@@ -236,6 +236,7 @@ This version of the Java Agent supports Java versions 8 - 27.
   * Java Completable futures 8 to latest
   * Java Process 8 to latest
   * Java Server Faces 1.0 to latest
+  * Java Virtual Threads 24 to latest
   * Java XML RPC 8 to latest
   * JSP 2.0 to latest
   * OpenEJB 3.0 to latest

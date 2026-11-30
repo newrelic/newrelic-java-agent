@@ -1,8 +1,8 @@
 #!/bin/sh
 
-if test $# -ne 8
+if test $# -ne 8 -a $# -ne 9
 	then
-		echo "Usage: $0 version path-to-zip path-to-agent-pom path-to-api-pom target-agent-dir target-api-dir base-s3-url s3-profile-name"
+		echo "Usage: $0 version path-to-zip path-to-agent-pom path-to-api-pom target-agent-dir target-api-dir base-s3-url s3-profile-name [checksums-dir]"
 		exit 1
 	fi
 
@@ -14,6 +14,7 @@ TARGET_AGENT_DIR=$5
 TARGET_API_DIR=$6
 BASE_S3_URL=$7
 S3_PROFILE=$8
+CHECKSUMS_DIR=$9
 
 CURRENT_AGENT_DIR=${BASE_S3_URL}/newrelic-agent/current
 CURRENT_API_DIR=${BASE_S3_URL}/newrelic-api/current
@@ -49,15 +50,32 @@ mkdir -p ${TEMPDIR}/newrelic-agent/${VERSION}
 mkdir -p ${TEMPDIR}/newrelic-api/${VERSION}
 
 cp ${ZIP} ${TEMPDIR}/newrelic-agent/${VERSION}
-unzip -j ${ZIP} newrelic/newrelic.yml -d ${TEMPDIR}/newrelic-agent/${VERSION}
-unzip -j ${ZIP} newrelic/newrelic.jar -d ${TEMPDIR}/newrelic-agent/${VERSION}
+# The zip entries have a fixed 1980 timestamp for reproducible builds. "aws s3 sync" skips a same-size file whose
+# local time is not newer than the copy in S3, so extract with -DD (do not restore timestamps) so every extracted
+# file gets the current time.
+unzip -DD -j ${ZIP} newrelic/newrelic.yml -d ${TEMPDIR}/newrelic-agent/${VERSION}
+unzip -DD -j ${ZIP} newrelic/newrelic.jar -d ${TEMPDIR}/newrelic-agent/${VERSION}
 mv ${TEMPDIR}/newrelic-agent/${VERSION}/newrelic.jar ${TEMPDIR}/newrelic-agent/${VERSION}/newrelic-agent-${VERSION}.jar
 cp ${AGENT_POM} ${TEMPDIR}/newrelic-agent/${VERSION}/newrelic-agent-${VERSION}.pom
 
 cp ${ZIP} ${TEMPDIR}/newrelic-api/${VERSION}
-unzip -j ${ZIP} newrelic/newrelic-api.jar -d ${TEMPDIR}/newrelic-api/${VERSION}
+unzip -DD -j ${ZIP} newrelic/newrelic-api.jar -d ${TEMPDIR}/newrelic-api/${VERSION}
 mv ${TEMPDIR}/newrelic-api/${VERSION}/newrelic-api.jar ${TEMPDIR}/newrelic-api/${VERSION}/newrelic-api-${VERSION}.jar
 cp ${API_POM} ${TEMPDIR}/newrelic-api/${VERSION}/newrelic-api-${VERSION}.pom
+
+# Publish the signed checksums next to the artifacts so S3 downloads can be verified
+if test -n "${CHECKSUMS_DIR}"
+    then
+        for DEST in newrelic-agent newrelic-api
+            do
+                cp ${CHECKSUMS_DIR}/SHA256SUMS* ${TEMPDIR}/${DEST}/${VERSION}/
+                if test $? -ne 0
+                    then
+                        echo "Could not copy SHA256SUMS files from ${CHECKSUMS_DIR}"
+                        exit 5
+                    fi
+            done
+    fi
 
 
 EXITSTATUS=0
