@@ -194,6 +194,29 @@ public class OtlpDataSenderTest {
     }
 
     @Test
+    public void configuredPortIsPartOfTheUrlUnlessItIsTheDefaultHttpsPort() throws Exception {
+        new OtlpDataSender("collector.newrelic.com", 8443, LICENSE_KEY, false, () -> false, httpClientWrapper)
+                .sendLogEvents(Collections.<String, Object>emptyMap(), Collections.singletonList(logEvent("hello")));
+        new OtlpDataSender("collector.newrelic.com", 443, LICENSE_KEY, false, () -> false, httpClientWrapper)
+                .sendLogEvents(Collections.<String, Object>emptyMap(), Collections.singletonList(logEvent("hello")));
+
+        List<HttpClientWrapper.Request> requests = captureRequests(2);
+        assertEquals("https://collector.newrelic.com:8443/v1/logs", requests.get(0).getURL().toString());
+        assertEquals("https://collector.newrelic.com/v1/logs", requests.get(1).getURL().toString());
+    }
+
+    @Test
+    public void allowAnyHostSendsToNonNewRelicHosts() throws Exception {
+        OtlpDataSender sender = new OtlpDataSender("localhost", 10101, LICENSE_KEY, true, () -> false, httpClientWrapper);
+
+        sender.sendLogEvents(Collections.<String, Object>emptyMap(), Collections.singletonList(logEvent("hello")));
+
+        HttpClientWrapper.Request request = captureRequest();
+        assertEquals("https://localhost:10101/v1/logs", request.getURL().toString());
+        assertEquals(LICENSE_KEY, request.getRequestMetadata().get("api-key"));
+    }
+
+    @Test
     public void licenseKeyIsSentToNewRelicEndpoints() throws Exception {
         OtlpDataSender sender = new OtlpDataSender("collector.newrelic.com", LICENSE_KEY, false, httpClientWrapper);
 

@@ -83,6 +83,8 @@ public class RPMService extends AbstractService implements IRPMService, Environm
     public static final String COLLECT_ERRORS_KEY = "collect_errors";
     public static final String DATA_REPORT_PERIOD_KEY = "data_report_period";
     public static final String OTLP_RESOURCE_ATTRIBUTES = "otlp_resource_attributes";
+    // A non-public setting that lets the OTLP logs sender target a host that isn't a New Relic one, for testing against a mock collector
+    static final String OTLP_LOGS_ALLOW_ANY_HOST = "otlp_logs_allow_any_host";
 
     /**
      * If the exception has occurred 5 times, then print out the message.
@@ -152,7 +154,8 @@ public class RPMService extends AbstractService implements IRPMService, Environm
     private static OtlpDataSender createOtlpDataSender(AgentConfig config) {
         try {
             // audit_mode and audit_mode.endpoints are read on every send so that they can be changed at runtime, as DataSenderImpl does
-            return new OtlpDataSender(config.getHost(), config.getLicenseKey(),
+            return new OtlpDataSender(config.getHost(), config.getPort(), config.getLicenseKey(),
+                    config.getProperty(OTLP_LOGS_ALLOW_ANY_HOST, false),
                     () -> {
                         AgentConfig localConfig = ServiceFactory.getConfigService().getLocalAgentConfig();
                         return OtlpDataSender.shouldAudit(localConfig.isAuditMode(), localConfig.getAuditModeConfig().getEndpoints(),

@@ -49,6 +49,7 @@ public class OtlpDataSender {
     // Signal names used in supportability metrics and log messages
     static final String HTTPS = "https://";
     static final String HTTPS_PROTOCOL = "https";
+    static final int DEFAULT_HTTPS_PORT = 443;
     static final String LOGS_PATH = "/v1/logs";
     static final String LOGS_SIGNAL = "Logs";
     // The name that selects OTLP logs in audit_mode.endpoints, alongside the collector method names
@@ -85,12 +86,23 @@ public class OtlpDataSender {
      */
     public OtlpDataSender(String host, String licenseKey, BooleanSupplier auditMode, HttpClientWrapper httpClientWrapper)
             throws MalformedURLException {
+        this(host, DEFAULT_HTTPS_PORT, licenseKey, false, auditMode, httpClientWrapper);
+    }
+
+    /**
+     * @param port the configured collector port, which is only part of the URL when it isn't the default HTTPS port
+     * @param allowAnyHost disables the New Relic host check. It is a non-public setting for testing against a mock collector and must stay off otherwise.
+     */
+    public OtlpDataSender(String host, int port, String licenseKey, boolean allowAnyHost, BooleanSupplier auditMode, HttpClientWrapper httpClientWrapper)
+            throws MalformedURLException {
         this.httpClientWrapper = httpClientWrapper;
         this.auditMode = auditMode;
-        this.logsUrl = new URL(HTTPS + host + LOGS_PATH);
-        this.newRelicEndpoint = HTTPS_PROTOCOL.equals(logsUrl.getProtocol()) && isNewRelicHost(logsUrl.getHost());
-        if (!newRelicEndpoint) {
-            Agent.LOG.log(Level.INFO, "Not sending logs to {0} because it isn't a New Relic OTLP endpoint. Log events will be dropped.", logsUrl);
+        this.logsUrl = new URL(HTTPS + host + (port == DEFAULT_HTTPS_PORT ? "" : ":" + port) + LOGS_PATH);
+        this.newRelicEndpoint = allowAnyHost || (HTTPS_PROTOCOL.equals(logsUrl.getProtocol()) && isNewRelicHost(logsUrl.getHost()));
+        if (allowAnyHost) {
+            Agent.LOG.log(Level.INFO, "Sending logs to {0} without checking that it is a New Relic OTLP endpoint", logsUrl);
+        } else if (!newRelicEndpoint) {
+            Agent.LOG.log(Level.INFO, "Not sending logs to {0} because it isn''t a New Relic OTLP endpoint. Log events will be dropped.", logsUrl);
         }
         this.logsRequestHeaders = buildRequestHeaders(newRelicEndpoint, licenseKey);
     }
@@ -125,7 +137,7 @@ public class OtlpDataSender {
             return;
         }
         if (!newRelicEndpoint) {
-            Agent.LOG.log(Level.FINE, "Dropping {0} log event(s) because {1} isn't a New Relic OTLP endpoint", events.size(), logsUrl.getHost());
+            Agent.LOG.log(Level.FINE, "Dropping {0} log event(s) because {1} isn''t a New Relic OTLP endpoint", events.size(), logsUrl.getHost());
             return;
         }
         send(LOGS_SIGNAL, logsUrl, logsRequestHeaders, OtlpLogEncoder.encode(resourceAttributes, events), events.size());
