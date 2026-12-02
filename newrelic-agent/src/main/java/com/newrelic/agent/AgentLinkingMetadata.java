@@ -85,6 +85,17 @@ public class AgentLinkingMetadata {
      * @return Filtered map of agent linking metadata
      */
     public static Map<String, String> getLogEventLinkingMetadata(TraceMetadata traceMetadata, ConfigService configService, IRPMService rpmService) {
+        return getLogEventLinkingMetadata(traceMetadata, configService, rpmService, true);
+    }
+
+    /**
+     * Same as {@link #getLogEventLinkingMetadata(TraceMetadata, ConfigService, IRPMService)}, optionally without the Kubernetes
+     * attributes. The log forwarding code leaves them off each event because it sends them once, on the OTLP Resource.
+     *
+     * @param includeKubernetes true to add the k8s.* attributes
+     */
+    public static Map<String, String> getLogEventLinkingMetadata(TraceMetadata traceMetadata, ConfigService configService, IRPMService rpmService,
+            boolean includeKubernetes) {
         AgentConfig agentConfig = configService.getDefaultAgentConfig();
         Map<String, String> logEventLinkingMetadata = new ConcurrentHashMap<>();
 
@@ -117,7 +128,9 @@ public class AgentLinkingMetadata {
             logWarning();
         }
 
-        logEventLinkingMetadata.putAll(KUBERNETES_METADATA);
+        if (includeKubernetes) {
+            logEventLinkingMetadata.putAll(KUBERNETES_METADATA);
+        }
 
         return logEventLinkingMetadata;
     }

@@ -71,10 +71,9 @@ final class OtlpLogEncoder {
             AppLoggingUtils.LOGGER_NAME.getKey(), AppLoggingUtils.LOGGER_FQCN.getKey())));
 
     // Attributes that the agent puts on every log event and also on the Resource. Sent once on the Resource, they are left off each LogRecord.
+    // The labels and the Kubernetes metadata are only on the Resource, never on the events.
     private static final Set<String> RESOURCE_ATTRIBUTES_ON_EVENTS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
             "entity.guid", "entity.name", "hostname", "host.displayName")));
-    private static final String TAGS_PREFIX = "tags.";
-    private static final String K8S_PREFIX = "k8s.";
 
     private OtlpLogEncoder() {
     }
@@ -83,7 +82,7 @@ final class OtlpLogEncoder {
     private static void removeRepeatedResourceAttributes(Map<String, Object> attributes, Map<String, ?> resourceAttributes) {
         attributes.entrySet().removeIf(entry -> {
             String key = entry.getKey();
-            if (!RESOURCE_ATTRIBUTES_ON_EVENTS.contains(key) && !key.startsWith(TAGS_PREFIX) && !key.startsWith(K8S_PREFIX)) {
+            if (!RESOURCE_ATTRIBUTES_ON_EVENTS.contains(key)) {
                 return false;
             }
             Object resourceValue = resourceAttributes.get(key);

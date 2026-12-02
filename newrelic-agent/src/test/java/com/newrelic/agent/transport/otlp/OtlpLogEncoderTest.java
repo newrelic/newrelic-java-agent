@@ -48,7 +48,6 @@ public class OtlpLogEncoderTest {
         attributes.put("thread.name", "main");
         attributes.put("logger.name", "com.example.Orders");
         attributes.put("context.orderId", "42");
-        attributes.put("tags.env", "prod");
         LogEvent event = new LogEvent(attributes, 1.0f);
 
         Map<String, Object> resource = new HashMap<>();
@@ -286,11 +285,9 @@ public class OtlpLogEncoderTest {
         resource.put("k8s.podName", "pod-1");
         Map<String, Object> attributes = new HashMap<>();
         attributes.put("message", "hello");
-        attributes.put("k8s.podName", "pod-1");
         attributes.put("entity.guid", "guid-1");
         attributes.put("entity.name", "My App");
         attributes.put("hostname", "my-host");
-        attributes.put("tags.env", "prod");
         attributes.put("kubernetes.pod", "pod-1");
         attributes.put("custom", "value");
 
@@ -316,7 +313,6 @@ public class OtlpLogEncoderTest {
         resource.put("k8s.podName", "pod-1");
         Map<String, Object> attributes = new HashMap<>();
         attributes.put("message", "hello");
-        attributes.put("k8s.podName", "pod-2");
         attributes.put("entity.name", "Other App");
         attributes.put("tags.env", "prod");
         attributes.put("hostname", "my-host");
@@ -325,11 +321,9 @@ public class OtlpLogEncoderTest {
                 OtlpLogEncoder.encode(resource, Collections.singletonList(new LogEvent(attributes, 1.0f))));
 
         Map<String, Object> recordResult = OtlpTestUtil.toMap(request.getResourceLogs(0).getScopeLogs(0).getLogRecords(0).getAttributesList());
-        // entity.name differs, and hostname isn't on the Resource at all, so both stay. tags.env is the same, so it goes.
+        // entity.name differs, and hostname isn't on the Resource at all, so both stay
         assertEquals("Other App", recordResult.get("entity.name"));
         assertEquals("my-host", recordResult.get("hostname"));
-        assertFalse(recordResult.containsKey("tags.env"));
-        assertEquals("pod-2", recordResult.get("k8s.podName"));
     }
 
     @Test

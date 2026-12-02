@@ -580,11 +580,10 @@ public class LogSenderServiceImpl extends AbstractService implements LogSenderSe
         IRPMService rpmService = (txn == null || !autoAppNamingAssociationEnabled) ? ServiceFactory.getRPMService() : ServiceFactory.getRPMServiceManager().getOrCreateRPMService(txn.getApplicationName());
 
         Map<String, String> logEventLinkingMetadata = AgentLinkingMetadata.getLogEventLinkingMetadata(TraceMetadataImpl.INSTANCE,
-                ServiceFactory.getConfigService(), rpmService);
-        // Initialize new logEventAttributes map with agent linking metadata
+                ServiceFactory.getConfigService(), rpmService, false);
+        // Initialize new logEventAttributes map with agent linking metadata. The labels and the Kubernetes metadata are the same for
+        // every event, so they are sent once on the OTLP Resource and not stored on each event.
         Map<String, Object> logEventAttributes = new HashMap<>(logEventLinkingMetadata);
-
-        logEventAttributes.putAll(getLabelAttributes());
 
         LogEvent event = new LogEvent(logEventAttributes, DistributedTraceServiceImpl.nextTruncatedFloat());
 
