@@ -156,7 +156,7 @@ public class AgentLinkingMetadata {
         return traceMetadata.getSpanId();
     }
 
-    private static String getHostname(AgentConfig agentConfig) {
+    public static String getHostname(AgentConfig agentConfig) {
         String fullHostname = Hostname.getFullHostname(agentConfig);
         if (fullHostname == null || fullHostname.isEmpty() || fullHostname.equals(LOCALHOST)) {
             return Hostname.getHostname(agentConfig);

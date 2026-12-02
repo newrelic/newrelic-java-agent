@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -79,6 +80,8 @@ public class OtlpLogEncoderTest {
         expectedAttributes.remove("timestamp");
         expectedAttributes.remove("trace.id");
         expectedAttributes.remove("span.id");
+        // entity.guid is also on the Resource with the same value, so it isn't repeated on the record
+        expectedAttributes.remove("entity.guid");
         assertEquals(expectedAttributes, OtlpTestUtil.toMap(record.getAttributesList()));
     }
 
@@ -270,6 +273,57 @@ public class OtlpLogEncoderTest {
         LogEvent event = new LogEvent(attributes, 1.0f);
         return ExportLogsServiceRequest.parseFrom(OtlpLogEncoder.encode(Collections.<String, Object>emptyMap(), Collections.singletonList(event)))
                 .getResourceLogs(0).getScopeLogs(0).getLogRecords(0);
+    }
+
+    @Test
+    public void attributesThatAreOnTheResourceAreNotRepeatedOnTheLogRecord() throws Exception {
+        Map<String, Object> resource = new HashMap<>();
+        resource.put("entity.guid", "guid-1");
+        resource.put("entity.name", "My App");
+        resource.put("hostname", "my-host");
+        resource.put("host.displayName", "display");
+        resource.put("tags.env", "prod");
+        Map<String, Object> attributes = new HashMap<>();
+        attributes.put("message", "hello");
+        attributes.put("entity.guid", "guid-1");
+        attributes.put("entity.name", "My App");
+        attributes.put("hostname", "my-host");
+        attributes.put("tags.env", "prod");
+        attributes.put("kubernetes.pod", "pod-1");
+        attributes.put("custom", "value");
+
+        ExportLogsServiceRequest request = ExportLogsServiceRequest.parseFrom(
+                OtlpLogEncoder.encode(resource, Collections.singletonList(new LogEvent(attributes, 1.0f))));
+
+        Map<String, Object> resourceResult = OtlpTestUtil.toMap(request.getResourceLogs(0).getResource().getAttributesList());
+        assertEquals("guid-1", resourceResult.get("entity.guid"));
+        assertEquals("My App", resourceResult.get("entity.name"));
+        assertEquals("my-host", resourceResult.get("hostname"));
+        assertEquals("display", resourceResult.get("host.displayName"));
+        assertEquals("prod", resourceResult.get("tags.env"));
+        Map<String, Object> recordResult = OtlpTestUtil.toMap(request.getResourceLogs(0).getScopeLogs(0).getLogRecords(0).getAttributesList());
+        assertEquals(new HashSet<>(Arrays.asList("kubernetes.pod", "custom")), recordResult.keySet());
+    }
+
+    @Test
+    public void anAttributeWithADifferentValueThanTheResourceStaysOnTheLogRecord() throws Exception {
+        Map<String, Object> resource = new HashMap<>();
+        resource.put("entity.name", "Default App");
+        resource.put("tags.env", "prod");
+        Map<String, Object> attributes = new HashMap<>();
+        attributes.put("message", "hello");
+        attributes.put("entity.name", "Other App");
+        attributes.put("tags.env", "prod");
+        attributes.put("hostname", "my-host");
+
+        ExportLogsServiceRequest request = ExportLogsServiceRequest.parseFrom(
+                OtlpLogEncoder.encode(resource, Collections.singletonList(new LogEvent(attributes, 1.0f))));
+
+        Map<String, Object> recordResult = OtlpTestUtil.toMap(request.getResourceLogs(0).getScopeLogs(0).getLogRecords(0).getAttributesList());
+        // entity.name differs, and hostname isn't on the Resource at all, so both stay. tags.env is the same, so it goes.
+        assertEquals("Other App", recordResult.get("entity.name"));
+        assertEquals("my-host", recordResult.get("hostname"));
+        assertFalse(recordResult.containsKey("tags.env"));
     }
 
     @Test

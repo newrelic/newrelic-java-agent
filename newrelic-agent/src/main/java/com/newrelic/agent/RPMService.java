@@ -34,6 +34,7 @@ import com.newrelic.agent.rpm.RPMConnectionServiceImpl;
 import com.newrelic.agent.service.AbstractService;
 import com.newrelic.agent.service.ServiceFactory;
 import com.newrelic.agent.service.analytics.TransactionEvent;
+import com.newrelic.agent.service.logging.LogSenderServiceImpl;
 import com.newrelic.agent.service.module.JarData;
 import com.newrelic.agent.sql.SqlTrace;
 import com.newrelic.agent.stats.StatsEngine;
@@ -705,10 +706,27 @@ public class RPMService extends AbstractService implements IRPMService, Environm
      * Map of global resource attributes to add to OTLP Log payload
      * @return Map of attributes
      */
-    private Map<String, Object> getLogOtlpResourceAttributes() {
+    @VisibleForTesting
+    Map<String, Object> getLogOtlpResourceAttributes() {
         Map<String, Object> resourceAttributes = new HashMap<>();
         resourceAttributes.put("service.name", appName);
         resourceAttributes.put("instrumentation.provider", "apm");
+        // The attributes that every log event also carries. They are sent once here, and the encoder leaves them off each LogRecord.
+        resourceAttributes.put("entity.name", appName);
+        String entityGuid = getEntityGuid();
+        if (entityGuid != null && !entityGuid.isEmpty()) {
+            resourceAttributes.put("entity.guid", entityGuid);
+        }
+        AgentConfig defaultAgentConfig = ServiceFactory.getConfigService().getDefaultAgentConfig();
+        String hostname = AgentLinkingMetadata.getHostname(defaultAgentConfig);
+        if (!hostname.isEmpty()) {
+            resourceAttributes.put("hostname", hostname);
+        }
+        String displayHost = Hostname.getDisplayHostname(defaultAgentConfig, hostname);
+        if (displayHost != null && !displayHost.isEmpty() && !displayHost.equals(hostname)) {
+            resourceAttributes.put("host.displayName", displayHost);
+        }
+        resourceAttributes.putAll(LogSenderServiceImpl.getLabelAttributes());
         resourceAttributes.putAll(getCustomLogAttributes(appName));
         return resourceAttributes;
     }

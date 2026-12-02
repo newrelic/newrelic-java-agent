@@ -739,6 +739,23 @@ public class RPMServiceTest {
     }
 
     @Test(timeout = 30000)
+    public void otlpLogResourceHasTheEntityAndHostAttributes() throws Exception {
+        Map<String, Object> map = createStagingMap(true, false);
+        map.put("app_name", "Test");
+        createServiceManager(AgentConfigImpl.createAgentConfig(map), map);
+        DataSenderFactory.setDataSenderFactory(new MockDataSenderFactory());
+        RPMService svc = new RPMService(singletonList("OTLP Test App"), null, null, Collections.<AgentConnectionEstablishedListener>emptyList());
+
+        Map<String, Object> resource = svc.getLogOtlpResourceAttributes();
+
+        assertEquals("OTLP Test App", resource.get("service.name"));
+        assertEquals("apm", resource.get("instrumentation.provider"));
+        assertEquals("OTLP Test App", resource.get("entity.name"));
+        assertNotNull(resource.get("hostname"));
+        assertFalse(((String) resource.get("hostname")).isEmpty());
+    }
+
+    @Test(timeout = 30000)
     public void sendProfileData() throws Exception {
         Map<String, Object> map = createStagingMap(true, false);
         map.put("app_name", "Test");

@@ -549,6 +549,20 @@ public class LogSenderServiceImpl extends AbstractService implements LogSenderSe
     }
 
     /**
+     * The labels as {@code tags.<name>} attributes, or an empty map when labels are disabled for logs. The configured exclusions are applied.
+     */
+    public static Map<String, String> getLabelAttributes() {
+        if (labels == null || !logLabelsEnabled) {
+            return Collections.emptyMap();
+        }
+        Map<String, String> labelAttributes = new HashMap<>();
+        for (Map.Entry<String, String> label : labels.entrySet()) {
+            labelAttributes.put("tags." + label.getKey(), label.getValue());
+        }
+        return labelAttributes;
+    }
+
+    /**
      * Create a validated LogEvent
      *
      * @param attributes           Map of attributes to create a LogEvent from
@@ -570,12 +584,7 @@ public class LogSenderServiceImpl extends AbstractService implements LogSenderSe
         // Initialize new logEventAttributes map with agent linking metadata
         Map<String, Object> logEventAttributes = new HashMap<>(logEventLinkingMetadata);
 
-        if (labels != null && logLabelsEnabled) {
-            for (Map.Entry<String, String> label : labels.entrySet()) {
-                String labelKey = "tags." + label.getKey();
-                logEventAttributes.put(labelKey, label.getValue());
-            }
-        }
+        logEventAttributes.putAll(getLabelAttributes());
 
         LogEvent event = new LogEvent(logEventAttributes, DistributedTraceServiceImpl.nextTruncatedFloat());
 

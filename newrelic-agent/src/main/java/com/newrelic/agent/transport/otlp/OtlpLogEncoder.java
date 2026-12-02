@@ -70,7 +70,24 @@ final class OtlpLogEncoder {
             AppLoggingUtils.ERROR_STACK.getKey(), AppLoggingUtils.THREAD_NAME.getKey(), AppLoggingUtils.THREAD_ID.getKey(),
             AppLoggingUtils.LOGGER_NAME.getKey(), AppLoggingUtils.LOGGER_FQCN.getKey())));
 
+    // Attributes that the agent puts on every log event and also on the Resource. Sent once on the Resource, they are left off each LogRecord.
+    private static final Set<String> RESOURCE_ATTRIBUTES_ON_EVENTS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+            "entity.guid", "entity.name", "hostname", "host.displayName")));
+    private static final String TAGS_PREFIX = "tags.";
+
     private OtlpLogEncoder() {
+    }
+
+    // Removes the attributes whose value is the same on the Resource. A different value stays, so that an event is never moved to another entity.
+    private static void removeRepeatedResourceAttributes(Map<String, Object> attributes, Map<String, ?> resourceAttributes) {
+        attributes.entrySet().removeIf(entry -> {
+            String key = entry.getKey();
+            if (!RESOURCE_ATTRIBUTES_ON_EVENTS.contains(key) && !key.startsWith(TAGS_PREFIX)) {
+                return false;
+            }
+            Object resourceValue = resourceAttributes.get(key);
+            return resourceValue != null && resourceValue.toString().equals(String.valueOf(entry.getValue()));
+        });
     }
 
     // Context attributes are dropped first, then the agent's own attributes, and the protected ones last
@@ -86,6 +103,7 @@ final class OtlpLogEncoder {
         Map<List<String>, ScopeLogs.Builder> scopes = new LinkedHashMap<>();
         for (LogEvent event : events) {
             Map<String, Object> attributes = event.getUserAttributesCopy();
+            removeRepeatedResourceAttributes(attributes, resourceAttributes);
             String scopeName = firstNonEmpty(attributes, OtlpAttributes.OTEL_SCOPE_NAME, OtlpAttributes.OTEL_LIBRARY_NAME);
             String scopeVersion = firstNonEmpty(attributes, OtlpAttributes.OTEL_SCOPE_VERSION, OtlpAttributes.OTEL_LIBRARY_VERSION);
             // Events with no scope name all share the default scope, whatever version they carry
