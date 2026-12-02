@@ -283,8 +283,10 @@ public class OtlpLogEncoderTest {
         resource.put("hostname", "my-host");
         resource.put("host.displayName", "display");
         resource.put("tags.env", "prod");
+        resource.put("k8s.podName", "pod-1");
         Map<String, Object> attributes = new HashMap<>();
         attributes.put("message", "hello");
+        attributes.put("k8s.podName", "pod-1");
         attributes.put("entity.guid", "guid-1");
         attributes.put("entity.name", "My App");
         attributes.put("hostname", "my-host");
@@ -301,6 +303,7 @@ public class OtlpLogEncoderTest {
         assertEquals("my-host", resourceResult.get("hostname"));
         assertEquals("display", resourceResult.get("host.displayName"));
         assertEquals("prod", resourceResult.get("tags.env"));
+        assertEquals("pod-1", resourceResult.get("k8s.podName"));
         Map<String, Object> recordResult = OtlpTestUtil.toMap(request.getResourceLogs(0).getScopeLogs(0).getLogRecords(0).getAttributesList());
         assertEquals(new HashSet<>(Arrays.asList("kubernetes.pod", "custom")), recordResult.keySet());
     }
@@ -310,8 +313,10 @@ public class OtlpLogEncoderTest {
         Map<String, Object> resource = new HashMap<>();
         resource.put("entity.name", "Default App");
         resource.put("tags.env", "prod");
+        resource.put("k8s.podName", "pod-1");
         Map<String, Object> attributes = new HashMap<>();
         attributes.put("message", "hello");
+        attributes.put("k8s.podName", "pod-2");
         attributes.put("entity.name", "Other App");
         attributes.put("tags.env", "prod");
         attributes.put("hostname", "my-host");
@@ -324,6 +329,7 @@ public class OtlpLogEncoderTest {
         assertEquals("Other App", recordResult.get("entity.name"));
         assertEquals("my-host", recordResult.get("hostname"));
         assertFalse(recordResult.containsKey("tags.env"));
+        assertEquals("pod-2", recordResult.get("k8s.podName"));
     }
 
     @Test

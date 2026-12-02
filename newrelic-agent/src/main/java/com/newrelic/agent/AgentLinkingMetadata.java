@@ -123,6 +123,15 @@ public class AgentLinkingMetadata {
     }
 
     /**
+     * The Kubernetes metadata injection attributes of this process. They never change, and the map is empty outside of Kubernetes.
+     *
+     * @return unmodifiable map of Kubernetes linking metadata attributes
+     */
+    public static Map<String, String> getKubernetesMetadata() {
+        return KUBERNETES_METADATA;
+    }
+
+    /**
      * Build a map of Kubernetes metadata injection attributes from the environment variables set by the
      * k8s-metadata-injection webhook. Only non-blank values are included, so this is naturally empty outside of Kubernetes.
      *

@@ -74,6 +74,7 @@ final class OtlpLogEncoder {
     private static final Set<String> RESOURCE_ATTRIBUTES_ON_EVENTS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
             "entity.guid", "entity.name", "hostname", "host.displayName")));
     private static final String TAGS_PREFIX = "tags.";
+    private static final String K8S_PREFIX = "k8s.";
 
     private OtlpLogEncoder() {
     }
@@ -82,7 +83,7 @@ final class OtlpLogEncoder {
     private static void removeRepeatedResourceAttributes(Map<String, Object> attributes, Map<String, ?> resourceAttributes) {
         attributes.entrySet().removeIf(entry -> {
             String key = entry.getKey();
-            if (!RESOURCE_ATTRIBUTES_ON_EVENTS.contains(key) && !key.startsWith(TAGS_PREFIX)) {
+            if (!RESOURCE_ATTRIBUTES_ON_EVENTS.contains(key) && !key.startsWith(TAGS_PREFIX) && !key.startsWith(K8S_PREFIX)) {
                 return false;
             }
             Object resourceValue = resourceAttributes.get(key);

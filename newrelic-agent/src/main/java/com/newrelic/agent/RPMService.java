@@ -727,6 +727,7 @@ public class RPMService extends AbstractService implements IRPMService, Environm
             resourceAttributes.put("host.displayName", displayHost);
         }
         resourceAttributes.putAll(LogSenderServiceImpl.getLabelAttributes());
+        resourceAttributes.putAll(AgentLinkingMetadata.getKubernetesMetadata());
         resourceAttributes.putAll(getCustomLogAttributes(appName));
         return resourceAttributes;
     }
