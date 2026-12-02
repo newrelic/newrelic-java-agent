@@ -40,6 +40,7 @@ import com.newrelic.agent.rpm.RPMConnectionService;
 import com.newrelic.agent.rpm.RPMConnectionServiceImpl;
 import com.newrelic.agent.serverless.ServerlessService;
 import com.newrelic.agent.service.ServiceFactory;
+import com.newrelic.agent.service.logging.LogSenderServiceImpl;
 import com.newrelic.agent.service.ServiceManager;
 import com.newrelic.agent.service.analytics.SpanEventsServiceImpl;
 import com.newrelic.agent.service.analytics.TransactionDataToDistributedTraceIntrinsics;
@@ -753,6 +754,48 @@ public class RPMServiceTest {
         assertEquals("OTLP Test App", resource.get("entity.name"));
         assertNotNull(resource.get("hostname"));
         assertFalse(((String) resource.get("hostname")).isEmpty());
+    }
+
+    @Test(timeout = 30000)
+    public void otlpLogResourceHasLabelsOnlyWhenForwardingLabelsAreEnabled() throws Exception {
+        Map<String, Object> resource = otlpLogResourceWithLabels(true, "team,region");
+
+        assertEquals("prod", resource.get("tags.env"));
+        assertFalse("excluded labels are not sent", resource.containsKey("tags.team"));
+        assertFalse("excluded labels are not sent", resource.containsKey("tags.region"));
+        for (String key : resource.keySet()) {
+            assertFalse(key, key.startsWith("tags.") && !key.equals("tags.env"));
+        }
+
+        resource = otlpLogResourceWithLabels(false, null);
+
+        for (String key : resource.keySet()) {
+            assertFalse("no labels when application_logging.forwarding.labels.enabled is false: " + key, key.startsWith("tags."));
+        }
+    }
+
+    private Map<String, Object> otlpLogResourceWithLabels(boolean labelsEnabled, String exclude) throws Exception {
+        Map<String, Object> labelsConfig = new HashMap<>();
+        labelsConfig.put("enabled", labelsEnabled);
+        if (exclude != null) {
+            labelsConfig.put("exclude", exclude);
+        }
+        Map<String, Object> forwarding = new HashMap<>();
+        forwarding.put("labels", labelsConfig);
+        Map<String, Object> applicationLogging = new HashMap<>();
+        applicationLogging.put("forwarding", forwarding);
+
+        Map<String, Object> map = createStagingMap(true, false);
+        map.put("app_name", "Test");
+        map.put("labels", "env:prod;team:core;region:west");
+        map.put("application_logging", applicationLogging);
+        createServiceManager(AgentConfigImpl.createAgentConfig(map), map);
+        DataSenderFactory.setDataSenderFactory(new MockDataSenderFactory());
+        // The label settings are read when the log sender service is created
+        new LogSenderServiceImpl();
+        RPMService svc = new RPMService(singletonList("OTLP Test App"), null, null, Collections.<AgentConnectionEstablishedListener>emptyList());
+
+        return svc.getLogOtlpResourceAttributes();
     }
 
     @Test(timeout = 30000)
