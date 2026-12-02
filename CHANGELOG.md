@@ -4,6 +4,33 @@ Noteworthy changes to the agent are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Version 9.6.0
+## New features and improvements
+* Normalize SQL Truncation [3115](https://github.com/newrelic/newrelic-java-agent/pull/3115)
+* Decorate k8s metadata injection data for logging. [3113](https://github.com/newrelic/newrelic-java-agent/pull/3113)
+* Update Oracle explain id generator [3130](https://github.com/newrelic/newrelic-java-agent/pull/3130)
+* Add config to turn off the "context." prefix for context attributes on log events [3136](https://github.com/newrelic/newrelic-java-agent/pull/3136)
+* URL path obfuscation support [3139](https://github.com/newrelic/newrelic-java-agent/pull/3139)
+* JS loader version support [3144](https://github.com/newrelic/newrelic-java-agent/pull/3144)
+* Replace CXF point cuts with instrumentation modules [3150](https://github.com/newrelic/newrelic-java-agent/pull/3150)
+* Report configured endpoint Host for Spymemcached instances [3154](https://github.com/newrelic/newrelic-java-agent/pull/3154)
+* Virtual thread instrumentation module [3132](https://github.com/newrelic/newrelic-java-agent/pull/3132)
+* Introduce salt value to uuid creation [3173](https://github.com/newrelic/newrelic-java-agent/pull/3173)
+* Address browser injection snippet gaps [3181](https://github.com/newrelic/newrelic-java-agent/pull/3181)
+* Remove agent command polling; commands now returned in metric data response [3176](https://github.com/newrelic/newrelic-java-agent/pull/3176)
+* Add a token creator to the Token and Tx APIs for better supportability [3210](https://github.com/newrelic/newrelic-java-agent/pull/3210)
+* Obfuscate Graphql string blocks [3129](https://github.com/newrelic/newrelic-java-agent/pull/3219)
+* Google Guava version bump to v33.7.2 [3225](https://github.com/newrelic/newrelic-java-agent/pull/3225)
+
+
+
+
+## Fixes
+* Prevent two JFRs at startup [3124](https://github.com/newrelic/newrelic-java-agent/pull/3124)
+* Fix Token Linking Issue on Leaf Tracer Threads (completable-future-jdk11) [3162](https://github.com/newrelic/newrelic-java-agent/pull/3162)
+* Prevent SQL metadata comments on escaped SQL commands [3187](https://github.com/newrelic/newrelic-java-agent/pull/3187)
+
+
 ## Version 9.5.0
 ## New features and improvements
 
