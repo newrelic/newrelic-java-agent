@@ -35,7 +35,6 @@ public class NRLogRecord implements ReadWriteLogRecord {
     public static final AttributeKey<Long> THREAD_ID_LONG = AttributeKey.longKey("thread.id");
     public static final AttributeKey<String> EVENT_NAME = AttributeKey.stringKey("event.name");
     public static final AttributeKey<String> THREAD_ID_STRING = AttributeKey.stringKey("thread.id");
-    public static final AttributeKey<String> NEWRELIC_EVENT_TYPE = AttributeKey.stringKey("newrelic.event.type");
 
     private final LogLimits logLimits; // LogLimits is not used in this implementation, but kept for compatibility
     private final Resource resource;

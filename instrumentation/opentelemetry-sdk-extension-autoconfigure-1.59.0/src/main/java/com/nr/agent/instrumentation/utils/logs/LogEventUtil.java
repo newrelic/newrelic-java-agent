@@ -38,7 +38,6 @@ import static com.newrelic.agent.bridge.logging.AppLoggingUtils.TIMESTAMP;
 import static com.newrelic.agent.bridge.logging.AppLoggingUtils.UNKNOWN;
 import static com.newrelic.agent.bridge.logging.AppLoggingUtils.isAppLoggingContextDataEnabled;
 import static io.opentelemetry.sdk.logs.NRLogRecord.BasicLogRecordData;
-import static io.opentelemetry.sdk.logs.NRLogRecord.NEWRELIC_EVENT_TYPE;
 import static io.opentelemetry.sdk.logs.NRLogRecord.OTEL_EXCEPTION_MESSAGE;
 import static io.opentelemetry.sdk.logs.NRLogRecord.OTEL_EXCEPTION_STACKTRACE;
 import static io.opentelemetry.sdk.logs.NRLogRecord.OTEL_EXCEPTION_TYPE;
@@ -56,8 +55,7 @@ public class LogEventUtil {
             NRLogRecord.OTEL_EXCEPTION_STACKTRACE.getKey(),
             NRLogRecord.THREAD_NAME.getKey(),
             NRLogRecord.THREAD_ID_LONG.getKey(),
-            NRLogRecord.THREAD_ID_STRING.getKey(),
-            NRLogRecord.NEWRELIC_EVENT_TYPE.getKey()
+            NRLogRecord.THREAD_ID_STRING.getKey()
         )
     );
 
@@ -175,11 +173,6 @@ public class LogEventUtil {
 
                     long threadId = ((BasicLogRecordData) logRecordData).getThreadId();
                     logEventMap.put(THREAD_ID, threadId);
-
-                    String newrelicEventType = contextAttributes.get(NEWRELIC_EVENT_TYPE);
-                    if (newrelicEventType != null && !newrelicEventType.isEmpty()) {
-                        logEventMap.put(new LogAttributeKey(NEWRELIC_EVENT_TYPE.getKey(), LogAttributeType.AGENT), newrelicEventType);
-                    }
 
                     AgentBridge.getAgent().getLogSender().recordLogEvent(logEventMap);
                 }
