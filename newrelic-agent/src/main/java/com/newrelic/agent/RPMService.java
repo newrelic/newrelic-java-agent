@@ -65,8 +65,11 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.logging.Level;
+
+import static com.newrelic.agent.AgentLinkingMetadata.LOCALHOST;
 
 /**
  * The RPMService acts as a stub for communication between the agent and New Relic.
@@ -102,6 +105,7 @@ public class RPMService extends AbstractService implements IRPMService, Environm
     private long connectionTimestamp = 0;
     private final AtomicInteger last503Error = new AtomicInteger(0);
     private final AtomicInteger retryCount = new AtomicInteger(0);
+    private final AtomicReference<List<List<?>>> pendingAgentCommands = new AtomicReference<>(Collections.emptyList());
     private final ReentrantLock reentrantLock = new ReentrantLock();
     private static ScheduledExecutorService scheduler = null;
 
@@ -249,6 +253,7 @@ public class RPMService extends AbstractService implements IRPMService, Environm
             BrowserMonitoringConfig browserConfig = ServiceFactory.getConfigService().getAgentConfig(appName).getBrowserMonitoringConfig();
             settings.put(AgentConfigImpl.BROWSER_MONITORING + "." + BrowserMonitoringConfigImpl.LOADER_TYPE, browserConfig.getLoaderType());
             settings.put(AgentConfigImpl.BROWSER_MONITORING + "." + BrowserMonitoringConfigImpl.DEBUG, browserConfig.isDebug());
+            settings.put(AgentConfigImpl.BROWSER_MONITORING + "." + BrowserMonitoringConfigImpl.VERSION, browserConfig.getVersion());
         }
 
         // Always send the services configuration as RPM thread profiler depends on it.
@@ -686,12 +691,13 @@ public class RPMService extends AbstractService implements IRPMService, Environm
 
     private void sendLogEventsSyncRestart(final Collection<? extends LogEvent> events)
             throws Exception {
+        Map<String, Object> customLoggingAttributes = getCustomLogAttributes(appName);
         try {
-            dataSender.sendLogEvents(events);
+            dataSender.sendLogEvents(events, customLoggingAttributes);
         } catch (ForceRestartException e) {
             logForceRestartException(e);
             reconnectSync();
-            dataSender.sendLogEvents(events);
+            dataSender.sendLogEvents(events, customLoggingAttributes);
         }
     }
 
@@ -869,28 +875,8 @@ public class RPMService extends AbstractService implements IRPMService, Environm
     }
 
     @Override
-    public List<List<?>> getAgentCommands() throws Exception {
-        try {
-            return getAgentCommandsSyncRestart();
-        } catch (ForceRestartException e) {
-            logForceRestartException(e);
-            reconnectAsync();
-            throw e;
-        } catch (ForceDisconnectException e) {
-            logForceDisconnectException(e);
-            shutdownAsync();
-            throw e;
-        }
-    }
-
-    private List<List<?>> getAgentCommandsSyncRestart() throws Exception {
-        try {
-            return dataSender.getAgentCommands();
-        } catch (ForceRestartException e) {
-            logForceRestartException(e);
-            reconnectSync();
-            return dataSender.getAgentCommands();
-        }
+    public List<List<?>> getAgentCommands() {
+        return pendingAgentCommands.getAndSet(Collections.emptyList());
     }
 
     @Override
@@ -962,7 +948,8 @@ public class RPMService extends AbstractService implements IRPMService, Environm
             long reportInterval = 0;
             try {
                 long now = System.currentTimeMillis();
-                sendMetricDataSyncRestart(lastReportTime, now, data);
+                List<List<?>> commands = sendMetricDataSyncRestart(lastReportTime, now, data);
+                pendingAgentCommands.set(commands != null ? commands : Collections.emptyList());
                 reportInterval = now - lastReportTime;
                 lastReportTime = now;
                 last503Error.set(0);
@@ -1037,13 +1024,13 @@ public class RPMService extends AbstractService implements IRPMService, Environm
         statsEngine.getStats(MetricNames.SUPPORTABILITY_METRIC_HARVEST_COUNT).incrementCallCount(dataSize);
     }
 
-    private void sendMetricDataSyncRestart(long beginTimeMillis, long endTimeMillis, List<MetricData> metricData) throws Exception {
+    private List<List<?>> sendMetricDataSyncRestart(long beginTimeMillis, long endTimeMillis, List<MetricData> metricData) throws Exception {
         try {
-            dataSender.sendMetricData(beginTimeMillis, endTimeMillis, metricData);
+            return dataSender.sendMetricData(beginTimeMillis, endTimeMillis, metricData);
         } catch (ForceRestartException e) {
             logForceRestartException(e);
             reconnectSync();
-            dataSender.sendMetricData(beginTimeMillis, endTimeMillis, metricData);
+            return dataSender.sendMetricData(beginTimeMillis, endTimeMillis, metricData);
         }
     }
 
@@ -1152,4 +1139,15 @@ public class RPMService extends AbstractService implements IRPMService, Environm
             }, 10, TimeUnit.MILLISECONDS);
         }
     }
+
+    private static Map<String, Object> getCustomLogAttributes(String appName) {
+        AgentConfig agentConfig = ServiceFactory.getConfigService().getAgentConfig(appName);
+        AgentConfig defaultAgentConfig = ServiceFactory.getConfigService().getDefaultAgentConfig();
+        Map<String, Object> customAttributes = agentConfig.getApplicationLoggingConfig().getCustomLogAttributes();
+        if (customAttributes != null && !customAttributes.isEmpty()) {
+            return customAttributes;
+        }
+        return defaultAgentConfig.getApplicationLoggingConfig().getCustomLogAttributes();
+    }
+
 }

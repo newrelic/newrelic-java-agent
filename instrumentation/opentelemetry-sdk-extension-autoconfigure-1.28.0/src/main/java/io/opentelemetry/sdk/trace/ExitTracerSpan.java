@@ -131,7 +131,10 @@ public class ExitTracerSpan implements ReadWriteSpan {
         this.resource = resource;
         this.instrumentationLibraryInfo = instrumentationLibraryInfo;
         this.links = links;
-        this.spanContext = SpanContext.create(tracer.getTraceId(), tracer.getSpanId(), TraceFlags.getDefault(), TraceState.getDefault());
+        this.spanContext = SpanContext.create(tracer.getTraceId(),
+                tracer.getSpanId(),
+                NewRelic.getAgent().getTraceMetadata().isSampled() ? TraceFlags.getSampled() : TraceFlags.getDefault(),
+                TraceState.getDefault());
         this.setAllAttributes(resource.getAttributes());
         this.totalNumberOfLinksAdded = totalNumberOfLinksAdded;
         this.totalNumberOfEventsAdded = 0;
@@ -489,6 +492,7 @@ public class ExitTracerSpan implements ReadWriteSpan {
 
     public Scope createScope(Scope scope) {
         final Token token = tracer.getToken();
+        token.setCreator("opentelemetry-sdk-extension-autoconfigure-1.28.0:ExitTracerSpan.createScope");
         // we can't link a known transaction from one thread to another unless there is
         // a transaction with at least one tracer on the new thread.
         AgentBridge.getAgent().getTransaction(true);

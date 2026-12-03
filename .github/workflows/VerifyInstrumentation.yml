@@ -1,8 +1,12 @@
+# Runs verifyInstrumentation for all modules.
+
 name: Verify Instrumentation
 
 # Permissions granted to all jobs in the workflow.
 # Permissions that aren't explicitly defined here will default to a value of none.
-permissions: {}
+permissions:
+  contents: read
+  id-token: write
 
 on:
   workflow_dispatch:
@@ -12,6 +16,12 @@ on:
         default: main
         type: string
         description: 'The ref (branch, SHA, tag?) to run the tests on'
+      grouping:
+        required: false
+        default: ''
+        type: string
+        description: 'The version grouping scheme to use when verifying versions of a library, one of [ALL, LATEST_MINOR, LATEST_MAJOR, LATEST]. If not specified, will fall back 
+        to the module-configured scheme or ALL.'
   workflow_call:
     inputs:
       agent-ref:
@@ -19,10 +29,36 @@ on:
         default: main
         type: string
         description: 'The ref (branch, SHA, tag?) to run the tests on'
+      grouping:
+        required: false
+        default: ''
+        type: string
+        description: 'The version grouping scheme to use when verifying versions of a library, one of [ALL, LATEST_MINOR, LATEST_MAJOR, LATEST]. If not specified, will fall back
+        to the module-configured scheme or ALL.'
   schedule:
-    - cron: '0 8 * * MON-FRI'
+    - cron: '0 8 * * TUE-FRI' #This string is exact-matched in the resolve-grouping job. If you update this, update that job too.
+    - cron: '0 8 * * MON'
+
+env:
+  #If a version grouping scheme was input by the caller, use it.
+  #The daily job (Tuesday - Friday) will use the LATEST_MAJOR scheme for all modules.
+  #All other runs (weekly job or no grouping input set by caller) will use the default, which falls back to a module's locally configured scheme or ALL.
+  VERSION_GROUPING: ${{ inputs.grouping != '' && inputs.grouping || ( github.event.schedule == '0 8 * * TUE-FRI' && 'LATEST_MAJOR' || '')}}
 
 jobs:
+
+  # The env variable can't be read by reusable workflow calls, so output it as a step byproduct here.
+  resolve-grouping:
+    name: Resolve version grouping
+    runs-on: ubuntu-24.04
+    outputs:
+      grouping: ${{ steps.set-grouping.outputs.grouping }}
+    steps:
+      - id: set-grouping
+        name: Resolve version grouping
+        run: |
+          echo "grouping=${{ env.VERSION_GROUPING }}" >> "$GITHUB_OUTPUT"
+
   # build the agent and saves Gradle's cache so all modules can use the cache
   build-agent:
     name: Build agent
@@ -39,20 +75,22 @@ jobs:
 
   verify-instrumentation-1:
     name: Page 1/2
-    needs: build-agent
+    needs: [ build-agent, resolve-grouping ]
     uses: ./.github/workflows/X-Reusable-VerifyInstrumentation.yml
     with:
       page: 1/2
       ref: ${{ inputs.agent-ref || 'main' }}
+      grouping: ${{ needs.resolve-grouping.outputs.grouping }}
     secrets: inherit
 
   verify-instrumentation-2:
     name: Page 2/2
-    needs: build-agent
+    needs: [ build-agent, resolve-grouping ]
     uses: ./.github/workflows/X-Reusable-VerifyInstrumentation.yml
     with:
       page: 2/2
       ref: ${{ inputs.agent-ref || 'main' }}
+      grouping: ${{ needs.resolve-grouping.outputs.grouping }}
     secrets: inherit
 
   notify-failure:
@@ -60,7 +98,7 @@ jobs:
     if: ${{ failure() }}
     runs-on: ubuntu-24.04
     steps:
-#      - uses: GitHubSecurityLab/actions-permissions/monitor@v1 # detects minimum permissions required to run the workflow, uncomment to use
+#      - uses: GitHubSecurityLab/actions-permissions/monitor@bf82d13b9b10051d224345ab9184f5ede0a94289 # pin@v1 - detects minimum permissions required to run the workflow, uncomment to use
       - name: Send failure message to Slack
         id: slack
         uses: slackapi/slack-github-action@45a88b9581bfab2566dc881e2cd66d334e621e2c # pin@3.0.3

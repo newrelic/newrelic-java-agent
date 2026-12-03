@@ -107,7 +107,7 @@ public class DataSenderImpl implements DataSender, HealthDataProducer {
     private static final Set<String> METHODS_WITH_RESPONSE_BODY = ImmutableSet.of(
             CollectorMethods.PRECONNECT,
             CollectorMethods.CONNECT,
-            CollectorMethods.GET_AGENT_COMMANDS,
+            CollectorMethods.METRIC_DATA,
             CollectorMethods.PROFILE_DATA);
 
     private final HttpClientWrapper httpClientWrapper;
@@ -282,29 +282,6 @@ public class DataSenderImpl implements DataSender, HealthDataProducer {
     }
 
     @Override
-    @SuppressWarnings("unchecked")
-    public List<List<?>> getAgentCommands() throws Exception {
-        checkAuditMode();
-        Object runId = agentRunId;
-        if (runId == NO_AGENT_RUN_ID) {
-            return Collections.emptyList();
-        }
-        InitialSizedJsonArray params = new InitialSizedJsonArray(1);
-        params.add(runId);
-
-        Object response = invokeRunId(CollectorMethods.GET_AGENT_COMMANDS, compressedEncoding, runId, params);
-        if (response == null || NULL_RESPONSE.equals(response)) {
-            return Collections.emptyList();
-        }
-        try {
-            return (List<List<?>>) response;
-        } catch (ClassCastException e) {
-            logger.warning(MessageFormat.format("Invalid response from New Relic when getting agent commands: {0}", e));
-            throw e;
-        }
-    }
-
-    @Override
     public void sendCommandResults(Map<Long, Object> commandResults) throws Exception {
         Object runId = agentRunId;
         if (runId == NO_AGENT_RUN_ID || commandResults.isEmpty()) {
@@ -348,8 +325,8 @@ public class DataSenderImpl implements DataSender, HealthDataProducer {
     }
 
     @Override
-    public void sendLogEvents(Collection<? extends LogEvent> events) throws Exception {
-        sendLogEventsForReservoir(CollectorMethods.LOG_EVENT_DATA, compressedEncoding, events);
+    public void sendLogEvents(Collection<? extends LogEvent> events, Map<String, Object> customAttributes) throws Exception {
+        sendLogEventsForReservoir(CollectorMethods.LOG_EVENT_DATA, compressedEncoding, events, customAttributes);
     }
 
     @Override
@@ -396,7 +373,8 @@ public class DataSenderImpl implements DataSender, HealthDataProducer {
 
     // Sends LogEvent data in the MELT format for logs
     // https://docs.newrelic.com/docs/logs/log-api/introduction-log-api/#log-attribute-example
-    private <T extends AnalyticsEvent & JSONStreamAware> void sendLogEventsForReservoir(String method, String encoding, Collection<T> events) throws Exception {
+    private <T extends AnalyticsEvent & JSONStreamAware> void sendLogEventsForReservoir(String method, String encoding,
+            Collection<T> events, Map<String, Object> customAttributes) throws Exception {
         Object runId = agentRunId;
         if (runId == NO_AGENT_RUN_ID || events.isEmpty()) {
             return;
@@ -405,29 +383,31 @@ public class DataSenderImpl implements DataSender, HealthDataProducer {
         JSONObject commonAttributes = new JSONObject();
 
         // build attributes object
-        JSONObject attributes = new JSONObject();
-        attributes.put("attributes", commonAttributes);
+        JSONObject commonBlock = new JSONObject();
 
-        // build common object
-        JSONObject common = new JSONObject();
-        common.put("common", attributes);
+        for (Map.Entry<String, Object> entry : customAttributes.entrySet()) {
+            commonAttributes.put(entry.getKey(), entry.getValue());
+        }
+
+        commonBlock.put("attributes", commonAttributes);
 
         // build logs object
         JSONObject logs = new JSONObject();
         logs.put("logs", events);
+        logs.put("common", commonBlock); // ensure common attributes are added to logs.
 
         // params is top level
         InitialSizedJsonArray params = new InitialSizedJsonArray(3);
-        params.add(common);
         params.add(logs);
         invokeRunId(method, encoding, runId, params);
     }
 
     @Override
-    public void sendMetricData(long beginTimeMillis, long endTimeMillis, List<MetricData> metricData) throws Exception {
+    @SuppressWarnings("unchecked")
+    public List<List<?>> sendMetricData(long beginTimeMillis, long endTimeMillis, List<MetricData> metricData) throws Exception {
         Object runId = agentRunId;
         if (runId == NO_AGENT_RUN_ID || metricData.isEmpty()) {
-            return;
+            return Collections.emptyList();
         }
 
         InitialSizedJsonArray params = new InitialSizedJsonArray(4);
@@ -436,7 +416,16 @@ public class DataSenderImpl implements DataSender, HealthDataProducer {
         params.add(endTimeMillis / 1000);
         params.add(metricData);
 
-        invokeRunId(CollectorMethods.METRIC_DATA, compressedEncoding, runId, params);
+        Object response = invokeRunId(CollectorMethods.METRIC_DATA, compressedEncoding, runId, params);
+        if (response == null || NULL_RESPONSE.equals(response)) {
+            return Collections.emptyList();
+        }
+        try {
+            return (List<List<?>>) response;
+        } catch (ClassCastException e) {
+            logger.warning(MessageFormat.format("Invalid response from New Relic when sending metric data: {0}", e));
+            throw e;
+        }
     }
 
     @Override
