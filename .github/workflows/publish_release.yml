@@ -163,7 +163,7 @@ jobs:
       # wait on this one. Look for a warning on these steps.
       - name: Record build info
         continue-on-error: true
-        run: ./gradlew $GRADLE_OPTIONS writeBuildInfo
+        run: ./gradlew $GRADLE_OPTIONS writeBuildInfo -Prelease=true
 
       - name: Capture build info
         continue-on-error: true
