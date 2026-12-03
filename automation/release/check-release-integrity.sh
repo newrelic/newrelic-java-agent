@@ -1,0 +1,528 @@
+#!/bin/bash
+#
+# Checks the published artifacts of one release against the Sigstore-signed SHA256SUMS on its GitHub release, to detect
+# tampering after publication. Covers the main agent jar and zip on the S3 download site and on Maven Central.
+#
+# Usage: check-release-integrity.sh [--full] <release-tag> <work-dir>
+#   release-tag  the release tag, e.g. vX.X.X
+#   work-dir     directory for downloads and results (created if needed; use a new, empty one)
+#   --full       also download and hash everything (slow, about 1 GB of downloads). Without it only the cheap checks
+#                run: the baseline, the S3 timing check and the Maven bundle digest check.
+#
+# The full check downloads the jar and zip from Maven Central and verifies them with verify-release-artifacts.sh (hash,
+# Sigstore bundle, PGP signature, provenance attestation). It then downloads every object in the S3 versioned folder,
+# and in current/ if this is the highest version in the bucket, from both the bucket and the CDN, and compares each
+# with the signed SHA256SUMS. newrelic.yml is compared with the entry in the verified zip.
+#
+# Writes <work-dir>/results.tsv with one tab-separated line per finding: class, channel, file, detail.
+# Classes:
+#   OK            a check passed
+#   MISMATCH      evidence of tampering: a hash, signature, certificate claim or the release tag doesn't match
+#   MISSING       something expected isn't published (yet). The caller decides how long to allow
+#   ANOMALY       an S3 object was modified well after its release was copied. Not proof of tampering
+#   CHECK_FAILED  the check couldn't run (network error, tool failure). Says nothing about the artifacts
+#   NO_BASELINE   a release from before signed SHA256SUMS existed, so nothing can be checked. A newer release without
+#                 one is MISSING instead, because removing the baseline assets must never make a release look clean
+#   GONE          the release or its tag no longer exists
+#
+# Exit codes: 0 nothing but OK or NO_BASELINE, 1 usage error, 2 at least one MISMATCH, 3 otherwise (a finding other
+# than OK, MISMATCH or NO_BASELINE).
+#
+# Requires: bash, curl, jq, openssl, sigstore (pipx install sigstore), gh (authenticated), and for --full also
+# unzip, gpg and sha256sum or shasum
+#
+# Environment overrides:
+#   GITHUB_REPOSITORY      repository the release belongs to (defaults to newrelic/newrelic-java-agent)
+#   FIRST_SIGNED_VERSION   first release that has a signed SHA256SUMS (defaults to 9.6.0)
+#   EXPECTED_ENVIRONMENT   GitHub environment the release workflow must have run in (defaults to maven-prod-publishing-gated)
+#   TIMING_WINDOW_SECONDS  how long after a folder's SHA256SUMS an S3 object may be modified (defaults to 600)
+#   S3_BASE_URL            bucket endpoint (defaults to https://nr-downloads-main.s3.amazonaws.com)
+#   S3_AGENT_PREFIX        key prefix of the agent folders (defaults to newrelic/java-agent/newrelic-agent)
+#   CDN_BASE_URL           the CDN in front of the bucket (defaults to https://download.newrelic.com)
+#   CDN_STALE_SECONDS      how long after a release was copied the CDN may serve an older file (defaults to 18000,
+#                          the 4 hour edge cache plus an hour). A CDN difference inside this period is an ANOMALY, not
+#                          a MISMATCH
+#   MAVEN_BASE_URL         defaults to https://repo1.maven.org/maven2/com/newrelic/agent/java
+#   SIGNER_IDENTITY        expected Sigstore certificate identity (defaults to publish_release.yml at the release tag)
+
+SIGNER_OIDC_ISSUER=https://token.actions.githubusercontent.com
+REPOSITORY=${GITHUB_REPOSITORY:-newrelic/newrelic-java-agent}
+FIRST_SIGNED_VERSION=${FIRST_SIGNED_VERSION:-9.6.0}
+EXPECTED_ENVIRONMENT=${EXPECTED_ENVIRONMENT:-maven-prod-publishing-gated}
+TIMING_WINDOW_SECONDS=${TIMING_WINDOW_SECONDS:-600}
+S3_BASE_URL=${S3_BASE_URL:-https://nr-downloads-main.s3.amazonaws.com}
+S3_AGENT_PREFIX=${S3_AGENT_PREFIX:-newrelic/java-agent/newrelic-agent}
+MAVEN_BASE_URL=${MAVEN_BASE_URL:-https://repo1.maven.org/maven2/com/newrelic/agent/java}
+CDN_BASE_URL=${CDN_BASE_URL:-https://download.newrelic.com}
+CDN_STALE_SECONDS=${CDN_STALE_SECONDS:-18000}
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
+
+FULL=false
+if [ "$1" = "--full" ]; then
+  FULL=true
+  shift
+fi
+
+if test $# -ne 2
+  then
+    echo "Usage: $0 [--full] release-tag work-dir"
+    exit 1
+  fi
+
+RELEASE_TAG=$1
+WORK_DIR=$2
+VERSION=${RELEASE_TAG#v}
+SIGNER_IDENTITY=${SIGNER_IDENTITY:-https://github.com/${REPOSITORY}/.github/workflows/publish_release.yml@refs/tags/${RELEASE_TAG}}
+# verify-release-artifacts.sh reads these from the environment
+export SIGNER_IDENTITY GITHUB_REPOSITORY=${REPOSITORY}
+SUMS_DIR=${WORK_DIR}/sums
+SUMS=${SUMS_DIR}/SHA256SUMS
+RESULTS=${WORK_DIR}/results.tsv
+TAB=$'\t'
+
+# The artifacts checked on every channel, by file name.
+AGENT_JAR=newrelic-agent-${VERSION}.jar
+AGENT_ZIP=newrelic-java-${VERSION}.zip
+
+mkdir -p "${SUMS_DIR}"
+: > "${RESULTS}"
+
+# record <class> <channel> <file> <detail>
+record() {
+  printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" >> "${RESULTS}"
+  printf '%-12s %-10s %-34s %s\n' "$1" "$2" "$3" "$4"
+}
+
+finish() {
+  echo
+  if grep -q '^MISMATCH' "${RESULTS}"; then
+    echo "Result for ${RELEASE_TAG}: MISMATCH"
+    exit 2
+  elif grep -qv -e '^OK' -e '^NO_BASELINE' "${RESULTS}"; then
+    echo "Result for ${RELEASE_TAG}: not clean, see findings above"
+    exit 3
+  fi
+  echo "Result for ${RELEASE_TAG}: OK"
+  exit 0
+}
+
+for TOOL in curl jq openssl sigstore gh; do
+  command -v ${TOOL} > /dev/null || { record CHECK_FAILED tooling "${TOOL}" "${TOOL} is not installed. Install it and re-run."; finish; }
+done
+
+# retry <command...>: runs the command up to 3 times
+retry() {
+  local ATTEMPT
+  for ATTEMPT in 1 2 3; do
+    "$@" && return 0
+    sleep $((ATTEMPT * 3))
+  done
+  return 1
+}
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Baseline: the signed SHA256SUMS on the GitHub release
+# ---------------------------------------------------------------------------------------------------------------------
+
+# Succeeds if version $1 is at least version $2.
+version_at_least() {
+  [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -1)" = "$2" ]
+}
+
+# Prints the value of a Fulcio certificate extension from the signing certificate in a Sigstore bundle.
+certificate_claim() {
+  jq -r '.verificationMaterial.certificate.rawBytes // .verificationMaterial.x509CertificateChain.certificates[0].rawBytes' "$1" \
+    | base64 -d \
+    | openssl x509 -inform DER -noout -text \
+    | grep -A1 "^ *${2//./\\.}:" | tail -1 | sed -E 's/^[^A-Za-z0-9]*//'
+}
+
+establish_baseline() {
+  local ASSETS
+  ASSETS=$(gh release view "${RELEASE_TAG}" --repo "${REPOSITORY}" --json assets --jq '.assets[].name' 2>&1)
+  if [ $? -ne 0 ]; then
+    if echo "${ASSETS}" | grep -qi "release not found"; then
+      record GONE github "${RELEASE_TAG}" "the release no longer exists"
+    else
+      record CHECK_FAILED github "${RELEASE_TAG}" "couldn't read the release: ${ASSETS}"
+    fi
+    return 1
+  fi
+  if ! echo "${ASSETS}" | grep -qx "SHA256SUMS" || ! echo "${ASSETS}" | grep -qx "SHA256SUMS.sigstore.json"; then
+    if version_at_least "${VERSION}" "${FIRST_SIGNED_VERSION}"; then
+      # Either the release workflow hasn't finished attaching the files, or someone removed them.
+      record MISSING github SHA256SUMS "${RELEASE_TAG} should have a signed SHA256SUMS (releases from ${FIRST_SIGNED_VERSION} do) but its assets aren't there"
+    else
+      record NO_BASELINE github "${RELEASE_TAG}" "the release predates the signed SHA256SUMS (${FIRST_SIGNED_VERSION})"
+    fi
+    return 1
+  fi
+
+  retry gh release download "${RELEASE_TAG}" --repo "${REPOSITORY}" --dir "${SUMS_DIR}" --clobber \
+      --pattern SHA256SUMS --pattern SHA256SUMS.sigstore.json > /dev/null 2>&1 \
+    || { record CHECK_FAILED github SHA256SUMS "couldn't download SHA256SUMS from the release"; return 1; }
+
+  local OUTPUT
+  OUTPUT=$(retry sigstore verify identity --cert-identity "${SIGNER_IDENTITY}" --cert-oidc-issuer "${SIGNER_OIDC_ISSUER}" "${SUMS}" 2>&1)
+  if [ $? -ne 0 ]; then
+    # sigstore prints "FAIL: <file>" when verification itself failed. Anything else means it couldn't run.
+    if echo "${OUTPUT}" | grep -q "FAIL:"; then
+      record MISMATCH github SHA256SUMS "signature invalid or not created by ${SIGNER_IDENTITY}"
+    else
+      record CHECK_FAILED github SHA256SUMS "sigstore couldn't run: $(echo "${OUTPUT}" | tail -1)"
+    fi
+    return 1
+  fi
+  record OK github SHA256SUMS "signed by ${SIGNER_IDENTITY}"
+
+  local ENVIRONMENT CERT_COMMIT TAG_COMMIT STATUS
+  ENVIRONMENT=$(certificate_claim "${SUMS}.sigstore.json" 1.3.6.1.4.1.57264.1.23)
+  if [ -z "${ENVIRONMENT}" ]; then
+    # The signature was already verified, so a certificate we can't read is a problem with this tool, not tampering.
+    record CHECK_FAILED github environment "couldn't read the environment claim from the signing certificate (openssl: $(openssl version))"
+  elif [ "${ENVIRONMENT}" = "${EXPECTED_ENVIRONMENT}" ]; then
+    record OK github environment "${ENVIRONMENT}"
+  else
+    record MISMATCH github environment "certificate says '${ENVIRONMENT}', expected '${EXPECTED_ENVIRONMENT}'"
+  fi
+
+  CERT_COMMIT=$(certificate_claim "${SUMS}.sigstore.json" 1.3.6.1.4.1.57264.1.3)
+  if ! echo "${CERT_COMMIT}" | grep -Eq '^[0-9a-f]{40}$'; then
+    record CHECK_FAILED github commit "couldn't read the commit claim from the signing certificate: '${CERT_COMMIT}' (openssl: $(openssl version))"
+    return 0
+  fi
+
+  # The tag must still point at the commit the release workflow ran from.
+  TAG_COMMIT=$(retry gh api "repos/${REPOSITORY}/commits/${RELEASE_TAG}" --jq .sha 2> /dev/null)
+  if [ -z "${TAG_COMMIT}" ]; then
+    if gh api "repos/${REPOSITORY}/git/ref/tags/${RELEASE_TAG}" 2>&1 | grep -q "HTTP 404"; then
+      record GONE github tag "${RELEASE_TAG} no longer exists, but the release was built from ${CERT_COMMIT:0:12}"
+    else
+      record CHECK_FAILED github tag "couldn't resolve ${RELEASE_TAG} to a commit"
+    fi
+  elif [ "${TAG_COMMIT}" = "${CERT_COMMIT}" ]; then
+    record OK github tag "${RELEASE_TAG} still points at ${CERT_COMMIT:0:12}"
+  else
+    record MISMATCH github tag "${RELEASE_TAG} points at ${TAG_COMMIT:0:12}, but the release was built from ${CERT_COMMIT:0:12}"
+  fi
+
+  # The commit the release was built from should be on main.
+  STATUS=$(retry gh api "repos/${REPOSITORY}/compare/main...${CERT_COMMIT}" --jq .status 2> /dev/null)
+  case "${STATUS}" in
+    identical|behind) record OK github commit "${CERT_COMMIT:0:12} is on main" ;;
+    "") record CHECK_FAILED github commit "couldn't compare ${CERT_COMMIT:0:12} with main" ;;
+    # Releases from a maintenance branch legitimately aren't on main, so this is a warning. The signed certificate,
+    # the environment claim and the tag check carry the weight.
+    *) record ANOMALY github commit "${CERT_COMMIT:0:12} isn't on main (status: ${STATUS}). Expected for a maintenance-branch release" ;;
+  esac
+  return 0
+}
+
+# Prints the SHA-256 that the signed SHA256SUMS lists for a file name.
+expected_hash() {
+  awk -v name="$1" '$2 == name { print $1 }' "${SUMS}"
+}
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Fast tier, S3: every object in a folder must have been written at about the same time as the folder's SHA256SUMS
+# ---------------------------------------------------------------------------------------------------------------------
+
+# Prints "<file name> <size> <last modified epoch seconds>" (tab separated) for each object directly in a folder of the
+# agent prefix. Returns non-zero if the listing couldn't be read.
+list_s3_folder() {
+  local FOLDER=$1 XML
+  XML=$(retry curl -sf "${S3_BASE_URL}/?prefix=${S3_AGENT_PREFIX}/${FOLDER}/&delimiter=/") || return 1
+  echo "${XML}" | grep -q "<IsTruncated>true</IsTruncated>" && return 1
+  echo "${XML}" \
+    | sed 's/<Contents>/\
+/g' \
+    | grep '^<Key>' \
+    | sed -E "s|<Key>[^<]*/([^</]*)</Key><LastModified>([^<]*)</LastModified>.*<Size>([0-9]+)</Size>.*|\\1${TAB}\\3${TAB}\\2|" \
+    | jq -Rr 'split("\t") | [.[0], .[1], (.[2] | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601 | tostring)] | @tsv'
+}
+
+# Prints the epoch time a folder was copied: its own SHA256SUMS' modification time, or for folders without one (releases
+# before 9.6.0) the oldest object's.
+folder_anchor() {
+  local ANCHOR
+  ANCHOR=$(echo "$1" | awk -F'\t' '$1 == "SHA256SUMS" { print $3 }')
+  [ -n "${ANCHOR}" ] || ANCHOR=$(echo "$1" | cut -f3 | sort -n | head -1)
+  echo "${ANCHOR}"
+}
+
+# check_s3_timing <folder> <label> <required file>...
+# Leaves the folder's listing in S3_LISTING for the caller.
+check_s3_timing() {
+  local FOLDER=$1 LABEL=$2
+  shift 2
+  S3_LISTING=$(list_s3_folder "${FOLDER}")
+  if [ $? -ne 0 ]; then
+    record CHECK_FAILED s3 "${LABEL}" "couldn't read the bucket listing for ${FOLDER}/"
+    S3_LISTING=
+    return
+  fi
+  if [ -z "${S3_LISTING}" ]; then
+    record MISSING s3 "${LABEL}" "no objects in ${FOLDER}/"
+    return
+  fi
+
+  local REQUIRED
+  for REQUIRED in "$@"; do
+    echo "${S3_LISTING}" | cut -f1 | grep -qx "${REQUIRED}" \
+      || record MISSING s3 "${FOLDER}/${REQUIRED}" "not in the bucket"
+  done
+
+  local ANCHOR
+  ANCHOR=$(folder_anchor "${S3_LISTING}")
+
+  local LATE
+  LATE=$(echo "${S3_LISTING}" | awk -F'\t' -v anchor="${ANCHOR}" -v window="${TIMING_WINDOW_SECONDS}" \
+    '$3 - anchor > window { printf "%s (+%ds)\n", $1, $3 - anchor }')
+  if [ -n "${LATE}" ]; then
+    echo "${LATE}" | while read -r NAME DELTA; do
+      record ANOMALY s3 "${FOLDER}/${NAME}" "modified later than the folder's SHA256SUMS ${DELTA}, window is ${TIMING_WINDOW_SECONDS}s"
+    done
+  else
+    record OK s3 "${LABEL}" "all $(echo "${S3_LISTING}" | wc -l | tr -d ' ') objects within ${TIMING_WINDOW_SECONDS}s of the folder's SHA256SUMS"
+  fi
+}
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Fast tier, Maven Central: the small Sigstore bundle's signed digest must equal the signed SHA256SUMS entry
+# ---------------------------------------------------------------------------------------------------------------------
+
+# check_maven_bundle <artifact id> <file name>
+check_maven_bundle() {
+  local URL=${MAVEN_BASE_URL}/$1/${VERSION}/$2 EXPECTED STATUS BUNDLE SIGNED SIZE S3_SIZE
+  EXPECTED=$(expected_hash "$2")
+  if [ -z "${EXPECTED}" ]; then
+    record MISMATCH maven "$2" "isn't listed in the signed SHA256SUMS"
+    return
+  fi
+
+  STATUS=$(retry curl -s -o /dev/null -w '%{http_code}' -I "${URL}")
+  case "${STATUS}" in
+    200) ;;
+    404) record MISSING maven "$2" "not on Maven Central yet"; return ;;
+    *) record CHECK_FAILED maven "$2" "HEAD returned HTTP ${STATUS:-none}"; return ;;
+  esac
+
+  BUNDLE=${WORK_DIR}/maven-$2.sigstore.json
+  retry curl -sf -o "${BUNDLE}" "${URL}.sigstore.json" \
+    || { record MISSING maven "$2.sigstore.json" "couldn't download the Sigstore bundle"; return; }
+  SIGNED=$(jq -r '.messageSignature.messageDigest.digest // empty' "${BUNDLE}" | base64 -d | od -An -v -tx1 | tr -d ' \n')
+  if [ -z "${SIGNED}" ]; then
+    record CHECK_FAILED maven "$2" "the Sigstore bundle has no message digest"
+  elif [ "${SIGNED}" = "${EXPECTED}" ]; then
+    record OK maven "$2" "bundle digest equals the signed SHA256SUMS entry (the bundle isn't signature-checked in this tier)"
+  else
+    record MISMATCH maven "$2" "bundle digest ${SIGNED:0:16}… differs from the signed ${EXPECTED:0:16}…"
+  fi
+
+  # Size must also agree with the S3 copy, a cheap cross-channel consistency check.
+  SIZE=$(retry curl -sI "${URL}" | tr -d '\r' | awk 'tolower($1) == "content-length:" { print $2 }')
+  S3_SIZE=$(echo "${VERSIONED_LISTING}" | awk -F'\t' -v name="$2" '$1 == name { print $2 }')
+  if [ -z "${SIZE}" ]; then
+    record CHECK_FAILED maven "$2" "Maven Central didn't report a Content-Length, so the size couldn't be compared with S3"
+  elif [ -z "${S3_SIZE}" ]; then
+    : # Not on S3 (yet). Already reported as MISSING by the S3 check.
+  elif [ "${SIZE}" = "${S3_SIZE}" ]; then
+    record OK maven "$2" "size ${SIZE} equals the S3 copy"
+  else
+    record MISMATCH maven "$2" "size ${SIZE} differs from the S3 copy (${S3_SIZE})"
+  fi
+}
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Full tier
+# ---------------------------------------------------------------------------------------------------------------------
+
+sha256_of() {
+  if command -v sha256sum > /dev/null; then
+    sha256sum "$1" | awk '{ print $1 }'
+  else
+    shasum -a 256 "$1" | awk '{ print $1 }'
+  fi
+}
+
+# Hash of newrelic/newrelic.yml inside the verified zip. Empty until the Maven zip has been verified.
+YML_HASH=
+
+# Downloads the jar and zip from Maven Central and verifies them completely with verify-release-artifacts.sh.
+check_maven_full() {
+  local DIR=${WORK_DIR}/maven LOG=${WORK_DIR}/maven-download.log VERIFY_LOG=${WORK_DIR}/maven-verify.log VERSION_PATTERN=${VERSION//./\\.} STATUS ATTEMPT NAME VERDICT
+  local FAILURE
+
+  ARTIFACT_NAME_PATTERN="^(newrelic-agent|newrelic-java)-${VERSION_PATTERN}\\.(jar|zip)\$" \
+    "${SCRIPT_DIR}/download-central-release.sh" "${RELEASE_TAG}" "${SUMS_DIR}" "${DIR}" > "${LOG}" 2>&1 \
+    || { record CHECK_FAILED maven download "couldn't download the artifacts from Maven Central: $(tail -1 "${LOG}")"; return; }
+
+  # gh reports a network error the same way as an invalid attestation (exit 2), so a failure is retried once. Each
+  # attempt gets its own log, so only the last attempt's verdicts count.
+  for ATTEMPT in 1 2; do
+    "${SCRIPT_DIR}/verify-release-artifacts.sh" --keep-going "${RELEASE_TAG}" "${SUMS_DIR}" "${DIR}" > "${VERIFY_LOG}" 2>&1
+    STATUS=$?
+    [ ${STATUS} -ne 2 ] && break
+    sleep 10
+  done
+
+  if [ ${STATUS} -ne 0 ] && [ ${STATUS} -ne 2 ]; then
+    record CHECK_FAILED maven verification "couldn't verify (exit ${STATUS}): $(tail -1 "${VERIFY_LOG}")"
+    return
+  fi
+
+  FAILURE=$(grep -m1 "VERIFICATION FAILED" "${VERIFY_LOG}" | sed 's/^VERIFICATION FAILED: //')
+  grep '^VERDICT ' "${VERIFY_LOG}" | while read -r _ NAME VERDICT; do
+    if [ "${VERDICT}" = "OK" ]; then
+      record OK maven "${NAME}" "hash, Sigstore bundle, PGP signature and attestation verified"
+    else
+      record MISMATCH maven "${NAME}" "failed verification: ${FAILURE}"
+    fi
+  done
+  if [ ${STATUS} -eq 2 ] && ! grep -q '^VERDICT .* FAIL' "${VERIFY_LOG}"; then
+    record MISMATCH maven verification "verification failed before any artifact was checked: ${FAILURE}"
+  fi
+  # Nothing may go unreported: both artifacts must have received a verdict.
+  for NAME in "${AGENT_JAR}" "${AGENT_ZIP}"; do
+    grep -q "^VERDICT ${NAME//./\\.} " "${VERIFY_LOG}" \
+      || record CHECK_FAILED maven "${NAME}" "verification gave no verdict for this file (see ${VERIFY_LOG})"
+  done
+
+  # newrelic.yml is only served on its own, so the zip it was packed in is its anchor.
+  if grep -q "^VERDICT ${AGENT_ZIP//./\\.} OK" "${VERIFY_LOG}"; then
+    unzip -p "${DIR}/${AGENT_ZIP}" newrelic/newrelic.yml > "${WORK_DIR}/newrelic.yml" 2> /dev/null \
+      && YML_HASH=$(sha256_of "${WORK_DIR}/newrelic.yml")
+    [ -n "${YML_HASH}" ] || record CHECK_FAILED maven newrelic.yml "couldn't read newrelic/newrelic.yml from the verified zip"
+  fi
+}
+
+# Prints the highest version folder in the bucket that has a GitHub release. The bucket listing isn't trusted on its
+# own: a folder someone adds to the bucket without a release (say 99.0.0) mustn't decide that current/ goes unchecked.
+highest_s3_version() {
+  local XML TAGS VERSION_FOLDER
+  XML=$(retry curl -sf "${S3_BASE_URL}/?prefix=${S3_AGENT_PREFIX}/&delimiter=/") || return 1
+  echo "${XML}" | grep -q "<IsTruncated>true</IsTruncated>" && return 1
+  TAGS=$(retry gh release list --repo "${REPOSITORY}" --limit 1000 --json tagName --jq '.[].tagName') || return 1
+  echo "${XML}" \
+    | grep -o "<Prefix>${S3_AGENT_PREFIX}/[0-9][^<]*/</Prefix>" \
+    | sed -E 's|.*/([^/]+)/</Prefix>|\1|' \
+    | while read -r VERSION_FOLDER; do
+        echo "${TAGS}" | grep -qx "v${VERSION_FOLDER}" && echo "${VERSION_FOLDER}"
+      done \
+    | sort -V | tail -1
+}
+
+# Prints the hash the signed baseline gives a file name in the S3 folders, or nothing if the name isn't expected.
+expected_for_name() {
+  case "$1" in
+    "${AGENT_JAR}"|newrelic-agent.jar|newrelic.jar) expected_hash "${AGENT_JAR}" ;;
+    "${AGENT_ZIP}"|newrelic-java.zip) expected_hash "${AGENT_ZIP}" ;;
+    "newrelic-agent-${VERSION}.pom"|newrelic-agent.pom) expected_hash "newrelic-agent-${VERSION}.pom" ;;
+    newrelic.yml) echo "${YML_HASH}" ;;
+    SHA256SUMS) sha256_of "${SUMS}" ;;
+    SHA256SUMS.sigstore.json) sha256_of "${SUMS}.sigstore.json" ;;
+  esac
+}
+
+# check_download <channel> <base url> <folder> <name> <expected hash> <folder copied at (epoch)>
+check_download() {
+  local CHANNEL=$1 URL=$2/${S3_AGENT_PREFIX}/$3/$4 FOLDER=$3 NAME=$4 EXPECTED=$5 COPIED=$6
+  local FILE=${WORK_DIR}/download.tmp STATUS CURL_STATUS ACTUAL AGE DETAIL
+  rm -f "${FILE}"
+  STATUS=$(curl -s -o "${FILE}" -w '%{http_code}' --retry 3 --connect-timeout 30 --max-time 900 "${URL}" < /dev/null)
+  CURL_STATUS=$?
+  if [ ${CURL_STATUS} -ne 0 ]; then
+    # A transfer that broke off mid-body still reports the HTTP status of its headers, so it can't be hashed.
+    record CHECK_FAILED "${CHANNEL}" "${FOLDER}/${NAME}" "download failed (curl exit ${CURL_STATUS}) from ${URL}"
+    rm -f "${FILE}"
+    return
+  fi
+  case "${STATUS}" in
+    200) ;;
+    404) record MISSING "${CHANNEL}" "${FOLDER}/${NAME}" "HTTP 404 from ${URL}"; rm -f "${FILE}"; return ;;
+    *) record CHECK_FAILED "${CHANNEL}" "${FOLDER}/${NAME}" "HTTP ${STATUS} from ${URL}"; rm -f "${FILE}"; return ;;
+  esac
+  ACTUAL=$(sha256_of "${FILE}")
+  case "${NAME}" in
+    *.jar|*.zip) [ "$(head -c 2 "${FILE}")" = "PK" ] || DETAIL=" (the response isn't a zip file)" ;;
+  esac
+  rm -f "${FILE}"
+
+  if [ "${ACTUAL}" = "${EXPECTED}" ]; then
+    record OK "${CHANNEL}" "${FOLDER}/${NAME}" "matches the signed SHA256SUMS"
+    return
+  fi
+  DETAIL="has SHA-256 ${ACTUAL:0:16}…, expected ${EXPECTED:0:16}…${DETAIL}"
+  AGE=$(( $(date +%s) - COPIED ))
+  if [ "${CHANNEL}" = cdn ] && [ ${AGE} -lt ${CDN_STALE_SECONDS} ]; then
+    record ANOMALY cdn "${FOLDER}/${NAME}" "${DETAIL}. The folder was copied ${AGE}s ago, so this may be a stale CDN cache"
+  else
+    record MISMATCH "${CHANNEL}" "${FOLDER}/${NAME}" "${DETAIL}"
+  fi
+}
+
+# check_s3_content <folder> <listing>: hashes every object in the folder, through the bucket and through the CDN
+check_s3_content() {
+  local FOLDER=$1 LISTING=$2 COPIED NAME EXPECTED
+  COPIED=$(folder_anchor "${LISTING}")
+  while IFS=$'\t' read -r NAME _; do
+    [ -n "${NAME}" ] || continue
+    EXPECTED=$(expected_for_name "${NAME}")
+    if [ -z "${EXPECTED}" ]; then
+      if [ "${NAME}" = newrelic.yml ]; then
+        record CHECK_FAILED s3 "${FOLDER}/${NAME}" "no verified zip to compare newrelic.yml with"
+      else
+        record ANOMALY s3 "${FOLDER}/${NAME}" "isn't a file this release is expected to publish here"
+      fi
+      continue
+    fi
+    check_download s3 "${S3_BASE_URL}" "${FOLDER}" "${NAME}" "${EXPECTED}" "${COPIED}"
+    check_download cdn "${CDN_BASE_URL}" "${FOLDER}" "${NAME}" "${EXPECTED}" "${COPIED}"
+  done <<< "${LISTING}"
+}
+
+full_checks() {
+  local HIGHEST
+  for TOOL in unzip gpg; do
+    command -v ${TOOL} > /dev/null || { record CHECK_FAILED tooling "${TOOL}" "${TOOL} is not installed. Install it and re-run."; return; }
+  done
+  command -v sha256sum > /dev/null || command -v shasum > /dev/null \
+    || { record CHECK_FAILED tooling sha256sum "neither sha256sum nor shasum is installed."; return; }
+
+  check_maven_full
+
+  if [ -n "${VERSIONED_LISTING}" ]; then
+    check_s3_content "${VERSION}" "${VERSIONED_LISTING}"
+  fi
+
+  # current/ holds the highest version's files. A point release on an older line leaves it alone.
+  HIGHEST=$(highest_s3_version)
+  if [ -z "${HIGHEST}" ]; then
+    record CHECK_FAILED s3 current "couldn't find the highest released version in the bucket"
+  elif [ "${HIGHEST}" != "${VERSION}" ]; then
+    record OK s3 current "not compared: current/ holds ${HIGHEST}, the highest released version in the bucket"
+  elif [ -n "${CURRENT_LISTING}" ]; then
+    check_s3_content current "${CURRENT_LISTING}"
+  fi
+}
+
+# ---------------------------------------------------------------------------------------------------------------------
+
+echo "Checking ${RELEASE_TAG} (work dir ${WORK_DIR})"
+echo
+
+establish_baseline || finish
+
+check_s3_timing "${VERSION}" "versioned folder" "${AGENT_JAR}" "${AGENT_ZIP}" newrelic.yml SHA256SUMS
+VERSIONED_LISTING=${S3_LISTING}
+check_s3_timing current "current folder" newrelic-agent.jar newrelic.jar newrelic-java.zip newrelic.yml SHA256SUMS
+CURRENT_LISTING=${S3_LISTING}
+
+check_maven_bundle newrelic-agent "${AGENT_JAR}"
+check_maven_bundle newrelic-java "${AGENT_ZIP}"
+
+if [ "${FULL}" = "true" ]; then
+  full_checks
+fi
+
+finish

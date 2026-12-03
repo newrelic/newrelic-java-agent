@@ -7,6 +7,11 @@
 #   release-tag  the release tag, e.g. vX.X.X
 #   sums-dir     directory containing SHA256SUMS from the GitHub release
 #   dest-dir     directory the artifacts are downloaded to
+#
+# Environment overrides:
+#   ARTIFACT_NAME_PATTERN  extended regular expression; only artifacts in SHA256SUMS whose file name matches it are
+#                          downloaded (e.g. '^(newrelic-agent|newrelic-java)-[0-9.]+\.(jar|zip)$'). Defaults to all.
+#                          Verify the result with verify-release-artifacts.sh without --complete.
 
 if test $# -ne 3
   then
@@ -23,7 +28,12 @@ BASE_URL=https://repo1.maven.org/maven2/com/newrelic/agent/java
 test -s "${SUMS}" || { echo "${SUMS} is missing or empty. Download it from the ${RELEASE_TAG} GitHub release."; exit 1; }
 mkdir -p "${DEST_DIR}"
 
+COUNT=0
 while read -r _ NAME; do
+  if [ -n "${ARTIFACT_NAME_PATTERN}" ] && ! echo "${NAME}" | grep -Eq -- "${ARTIFACT_NAME_PATTERN}"; then
+    continue
+  fi
+
   # Artifact file names are <artifactId>-<version>[-<classifier>].<extension>. Some artifacts, such as the
   # OpenTelemetry extension, publish with a "-alpha" version suffix.
   ARTIFACT_ID=${NAME%%-${VERSION}*}
@@ -41,6 +51,12 @@ while read -r _ NAME; do
     curl -sfL --retry 3 -o "${DEST_DIR}/${FILE}" "${URL}" \
       || { echo "Failed to download ${URL}. Check that ${RELEASE_TAG} has been published to Maven Central and synced."; exit 1; }
   done
+  COUNT=$((COUNT + 1))
 done < "${SUMS}"
 
-echo "Downloaded $(wc -l < "${SUMS}" | tr -d ' ') artifacts for ${RELEASE_TAG} to ${DEST_DIR}."
+if [ "${COUNT}" -eq 0 ]; then
+  echo "No artifacts in ${SUMS} match ARTIFACT_NAME_PATTERN '${ARTIFACT_NAME_PATTERN}'. Check the pattern."
+  exit 1
+fi
+
+echo "Downloaded ${COUNT} artifacts for ${RELEASE_TAG} to ${DEST_DIR}."
