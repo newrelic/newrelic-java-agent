@@ -11,6 +11,7 @@ import com.amazonaws.auth.AWSCredentials;
 import com.amazonaws.auth.AWSCredentialsProvider;
 import com.amazonaws.util.AwsHostNameUtils;
 import com.newrelic.agent.bridge.AgentBridge;
+import com.newrelic.agent.bridge.aws.AwsPartitionUtil;
 import com.newrelic.agent.bridge.datastore.DatastoreVendor;
 import com.newrelic.api.agent.CloudAccountInfo;
 import com.newrelic.api.agent.DatastoreParameters;
@@ -69,13 +70,16 @@ public abstract class DynamoDBMetricUtil {
             NewRelic.getAgent().getLogger().log(Level.FINEST, "Unable to assemble ARN. Unable to determine region.");
             return null;
         }
+
+        String partition = AwsPartitionUtil.resolvePartition(region);
+
         String accountId = getAccountId(sdkClient, credentialsProvider);
         if (accountId == null) {
             NewRelic.getAgent().getLogger().log(Level.FINEST, "Unable to assemble ARN. Unable to retrieve account information.");
             return null;
         }
         // arn:${Partition}:dynamodb:${Region}:${Account}:table/${TableName}
-        return "arn:aws:dynamodb:" + region + ":" + accountId + ":table/" + tableName;
+        return "arn:" + partition + ":dynamodb:" + region + ":" + accountId + ":table/" + tableName;
     }
 
     private static String getAccountId(Object sdkClient, AWSCredentialsProvider credentialsProvider) {

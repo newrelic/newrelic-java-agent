@@ -60,6 +60,20 @@ public class DynamoDBMetricUtilTest {
     }
 
     @Test
+    public void testGetArnAlternatePartitions() {
+        Object sdkClient = new Object();
+        when(AgentBridge.cloud.getAccountInfo(eq(sdkClient), eq(CloudAccountInfo.AWS_ACCOUNT_ID)))
+                .thenReturn("123456789");
+
+        assertEquals("arn:aws-us-gov:dynamodb:us-gov-west-1:123456789:table/test",
+                DynamoDBMetricUtil.getArn("test", sdkClient, "dynamodb.us-gov-west-1.amazonaws.com", credentialsProvider));
+        assertEquals("arn:aws-cn:dynamodb:cn-north-1:123456789:table/test",
+                DynamoDBMetricUtil.getArn("test", sdkClient, "dynamodb.cn-north-1.amazonaws.com.cn", credentialsProvider));
+        assertEquals("arn:aws-iso:dynamodb:us-iso-east-1:123456789:table/test",
+                DynamoDBMetricUtil.getArn("test", sdkClient, "dynamodb.us-iso-east-1.c2s.ic.gov", credentialsProvider));
+    }
+
+    @Test
     public void testGetArn_withAccessKey() {
         Object sdkClient = new Object();
         String table = "test";

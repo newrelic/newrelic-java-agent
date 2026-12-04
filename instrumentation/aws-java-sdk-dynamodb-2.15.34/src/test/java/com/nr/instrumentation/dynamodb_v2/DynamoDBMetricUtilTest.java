@@ -58,7 +58,7 @@ public class DynamoDBMetricUtilTest {
                 .option(AwsClientOption.CREDENTIALS_PROVIDER, credentialsProvider)
                 .option(AwsClientOption.AWS_REGION, Region.US_WEST_2)
                 .build();
-        assertEquals("us-west-2", DynamoDBMetricUtil.findRegion(clientConfig));
+        assertEquals(Region.US_WEST_2, DynamoDBMetricUtil.findRegion(clientConfig));
     }
 
     @Test
@@ -83,6 +83,47 @@ public class DynamoDBMetricUtilTest {
 
         String arn = DynamoDBMetricUtil.getArn(table, sdkClient, config);
         assertEquals("arn:aws:dynamodb:us-east-2:123456789:table/test", arn);
+    }
+
+    @Test
+    public void testGetArnAlternatePartitions() {
+        Object sdkClient = new Object();
+        when(AgentBridge.cloud.getAccountInfo(eq(sdkClient), eq(CloudAccountInfo.AWS_ACCOUNT_ID)))
+                .thenReturn("123456789");
+
+        assertEquals("arn:aws-us-gov:dynamodb:us-gov-west-1:123456789:table/test",
+                DynamoDBMetricUtil.getArn("test", sdkClient, configFor(Region.US_GOV_WEST_1)));
+        assertEquals("arn:aws-cn:dynamodb:cn-north-1:123456789:table/test",
+                DynamoDBMetricUtil.getArn("test", sdkClient, configFor(Region.CN_NORTH_1)));
+        assertEquals("arn:aws-iso:dynamodb:us-iso-east-1:123456789:table/test",
+                DynamoDBMetricUtil.getArn("test", sdkClient, configFor(Region.of("us-iso-east-1"))));
+    }
+
+    @Test
+    public void testGetArnUnknownRegionUsesDefault() {
+        Object sdkClient = new Object();
+        when(AgentBridge.cloud.getAccountInfo(eq(sdkClient), eq(CloudAccountInfo.AWS_ACCOUNT_ID)))
+                .thenReturn("123456789");
+
+        assertEquals("arn:aws:dynamodb:foo-north-1:123456789:table/test",
+                DynamoDBMetricUtil.getArn("test", sdkClient, configFor(Region.of("foo-north-1"))));
+    }
+
+    @Test
+    public void testGetPartitionFromRegion() {
+        assertEquals("aws", DynamoDBMetricUtil.getPartitionFromRegion(Region.US_EAST_1));
+        assertEquals("aws-us-gov", DynamoDBMetricUtil.getPartitionFromRegion(Region.US_GOV_EAST_1));
+        assertEquals("aws-cn", DynamoDBMetricUtil.getPartitionFromRegion(Region.CN_NORTH_1));
+        assertEquals("aws-iso", DynamoDBMetricUtil.getPartitionFromRegion(Region.of("us-iso-east-1")));
+        assertEquals("aws", DynamoDBMetricUtil.getPartitionFromRegion(Region.of("mars-north-1")));
+        assertNull(DynamoDBMetricUtil.getPartitionFromRegion(null));
+    }
+
+    private SdkClientConfiguration configFor(Region region) {
+        return SdkClientConfiguration.builder()
+                .option(AwsClientOption.CREDENTIALS_PROVIDER, credentialsProvider)
+                .option(AwsClientOption.AWS_REGION, region)
+                .build();
     }
 
     @Test

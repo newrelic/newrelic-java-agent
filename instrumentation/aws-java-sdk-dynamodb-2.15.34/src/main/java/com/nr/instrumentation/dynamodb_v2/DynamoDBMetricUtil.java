@@ -7,6 +7,7 @@
 package com.nr.instrumentation.dynamodb_v2;
 
 import com.newrelic.agent.bridge.AgentBridge;
+import com.newrelic.agent.bridge.aws.AwsPartitionUtil;
 import com.newrelic.agent.bridge.datastore.DatastoreVendor;
 import com.newrelic.api.agent.CloudAccountInfo;
 import com.newrelic.api.agent.DatastoreParameters;
@@ -18,6 +19,7 @@ import software.amazon.awssdk.awscore.client.config.AwsClientOption;
 import software.amazon.awssdk.core.client.config.SdkClientConfiguration;
 import software.amazon.awssdk.core.client.config.SdkClientOption;
 import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.regions.RegionMetadata;
 
 import java.net.URI;
 import java.util.logging.Level;
@@ -59,9 +61,15 @@ public abstract class DynamoDBMetricUtil {
             return null;
         }
 
-        String region = findRegion(clientConfiguration);
+        Region sdkRegion = findRegion(clientConfiguration);
+        String region = sdkRegion == null ? null : sdkRegion.id();
         if (region == null) {
             NewRelic.getAgent().getLogger().log(Level.FINEST, "Unable to assemble ARN. Region is null.");
+            return null;
+        }
+        String partition = getPartitionFromRegion(sdkRegion);
+        if (partition == null) {
+            NewRelic.getAgent().getLogger().log(Level.FINEST, "Unable to assemble ARN. Partition is null.");
             return null;
         }
         String accountId = getAccountId(sdkClient, clientConfiguration);
@@ -70,7 +78,7 @@ public abstract class DynamoDBMetricUtil {
             return null;
         }
         // arn:${Partition}:dynamodb:${Region}:${Account}:table/${TableName}
-        return "arn:aws:dynamodb:" + region + ":" + accountId + ":table/" + tableName;
+        return "arn:" + partition + ":dynamodb:" + region + ":" + accountId + ":table/" + tableName;
     }
 
     private static String getAccountId(Object sdkClient, SdkClientConfiguration clientConfiguration) {
@@ -93,11 +101,11 @@ public abstract class DynamoDBMetricUtil {
     }
 
     // visible for testing
-    static String findRegion(SdkClientConfiguration clientConfig) {
+    static Region findRegion(SdkClientConfiguration clientConfig) {
         // it is possible to specify an endpoint, and it may not match the region of the client
         // unfortunately early versions of the v2 SDK do not provide info when that happens
         Region awsRegion = clientConfig.option(AwsClientOption.AWS_REGION);
-        return awsRegion == null ? null : awsRegion.id();
+        return awsRegion;
     }
 
     private static Integer getPort(URI endpoint) {
@@ -113,5 +121,16 @@ public abstract class DynamoDBMetricUtil {
             return 443;
         }
         return null;
+    }
+
+    protected static String getPartitionFromRegion(Region region) {
+        if (region == null) {
+            return null;
+        }
+        RegionMetadata metadata = region.metadata();
+        if (metadata != null && metadata.partition() != null) {
+            return metadata.partition().id();
+        }
+        return AwsPartitionUtil.resolvePartition(region.toString());
     }
 }
