@@ -76,16 +76,19 @@ public class KinesisUtil {
             if (-1 < consumerPrefixIdx && consumerPrefixIdx < arn.length()) {
                 arn = arn.substring(0, consumerPrefixIdx);
             }
-            // check if a partial arn without region
-            if (arn.startsWith("arn:aws:kinesis::")) {
 
+            // A partial ARN has an empty region slot ("arn:<partition>:kinesis::<account>:..."). Try to fill in the region from the client,
+            // or give up if the client has none.
+            int kinesisIdxIfPartial = arn.indexOf(":kinesis::");
+            if (arn.startsWith("arn:") && kinesisIdxIfPartial != -1) {
                 String region = streamRawData.getRegion();
                 if (region == null || region.isEmpty()) {
                     return null;
                 }
-
-                arn = "arn:aws:kinesis:" + region + arn.substring(16);
+                int regionIdx = kinesisIdxIfPartial + ":kinesis:".length();
+                arn = arn.substring(0, regionIdx) + region + arn.substring(regionIdx);
             }
+
             return arn;
         }
 
@@ -103,7 +106,12 @@ public class KinesisUtil {
             return null;
         }
 
-        return "arn:aws:kinesis:" + region + ':' + accountId + ":stream/" + streamRawData.getStreamName();
+        String partition = streamRawData.getPartition();
+        if (partition == null || partition.isEmpty()) {
+            return null;
+        }
+
+        return "arn:" + partition + ":kinesis:" + region + ':' + accountId + ":stream/" + streamRawData.getStreamName();
     }
 
 }
