@@ -172,7 +172,9 @@ dependencies {
 
     shadowIntoJar 'com.googlecode.json-simple:json-simple:1.1'
 
-    shadowIntoJar('com.google.guava:guava:30.1.1-jre')
+    shadowIntoJar('com.google.guava:guava:33.7.2-android')
+    // Guava no longer brings in jsr305 transitively; only the annotations are needed at compile time
+    compileOnly('com.google.code.findbugs:jsr305:3.0.2')
 
     shadowIntoJar('com.konloch:safeyaml:1.34.1')
 
@@ -227,6 +229,7 @@ task buildManifest(type: BuildManifestTask, dependsOn: 'classes') {
  */
 task generateVersionProperties() {
     def buildProps = new File(sourceSets.main.output.resourcesDir, "com/newrelic/agent/Agent.properties")
+    inputs.property("version", version)
     outputs.file(buildProps)
 
     doLast {
@@ -406,12 +409,20 @@ task newrelicVersionedAgentJar(type: Jar) {
         }
     }
 
+    // Gradle evaluates manifest providers every time it renders or fingerprints the manifest (a dozen or more times per
+    // build), and each evaluation would run git. memoize() makes each value be computed once per build.
+    def builtDate = {
+        project.version.toString().contains("DEV") ? "DEV" : GitUtil.commitDate(project)
+    }.memoize()
+    def gitSha = {
+        GitUtil.sha(project) ?: System.getenv("GITHUB_SHA") ?: "UNKNOWN"
+    }.memoize()
+
     manifest {
         attributes 'Implementation-Title': 'New Relic Java Agent',
                 'Implementation-Version': project.version,
                 'Created-By': 'New Relic, Inc',
-                'Built-By': System.getProperty('user.name'),
-                'Built-Date': project.version.toString().contains("DEV") ? "DEV" : new Date(),
+                'Built-Date': providers.provider { builtDate() },
                 'Can-Redefine-Classes': true,
                 'Can-Retransform-Classes': true,
                 'Specification-Version': project.version,
@@ -420,7 +431,9 @@ task newrelicVersionedAgentJar(type: Jar) {
                 'Agent-Class': 'com.newrelic.bootstrap.BootstrapAgent',
                 'Premain-Class': 'com.newrelic.bootstrap.BootstrapAgent',
                 'Main-Class': 'com.newrelic.bootstrap.BootstrapAgent',
-                'X-Git-SHA': System.getenv("GITHUB_SHA") ?: GitUtil.sha(project) ?: "UNKNOWN"
+                // HEAD, not GITHUB_SHA: workflow_dispatch and workflow_call can check out a different ref than the one in
+                // GITHUB_SHA, and Built-Date comes from the checked-out HEAD, so by default both attributes describe the same commit.
+                'X-Git-SHA': providers.provider { gitSha() }
     }
 }
 
