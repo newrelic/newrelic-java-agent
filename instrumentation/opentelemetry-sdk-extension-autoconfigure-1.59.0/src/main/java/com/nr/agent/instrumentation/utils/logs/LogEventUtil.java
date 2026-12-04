@@ -47,13 +47,16 @@ import static io.opentelemetry.sdk.logs.NRLogRecord.OTEL_SCOPE_NAME;
 import static io.opentelemetry.sdk.logs.NRLogRecord.OTEL_SCOPE_VERSION;
 
 public class LogEventUtil {
+    public static final LogAttributeKey EVENT_NAME = new LogAttributeKey("event.name", LogAttributeType.AGENT);
+
     private static final Set<String> OTEL_ATTRIBUTES = new HashSet<>(Arrays.asList(
             NRLogRecord.OTEL_EXCEPTION_MESSAGE.getKey(),
             NRLogRecord.OTEL_EXCEPTION_TYPE.getKey(),
             NRLogRecord.OTEL_EXCEPTION_STACKTRACE.getKey(),
             NRLogRecord.THREAD_NAME.getKey(),
             NRLogRecord.THREAD_ID_LONG.getKey(),
-            NRLogRecord.THREAD_ID_STRING.getKey())
+            NRLogRecord.THREAD_ID_STRING.getKey()
+        )
     );
 
     /**
@@ -156,6 +159,11 @@ public class LogEventUtil {
                         } else {
                             logEventMap.put(LEVEL, severityName);
                         }
+                    }
+
+                    String eventName = logRecordData.getEventName();
+                    if (eventName != null && !eventName.isEmpty()) {
+                        logEventMap.put(EVENT_NAME, eventName);
                     }
 
                     String threadName = ((BasicLogRecordData) logRecordData).getThreadName();
