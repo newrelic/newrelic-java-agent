@@ -260,8 +260,8 @@ Downloads every artifact listed in a release's `SHA256SUMS` from Maven Central, 
 
 - Version created in Github. 
 
-### Release - Check artifact integrity
-[Release-Integrity-Check.yml](Release-Integrity-Check.yml)
+### Artifact Integrity Check
+[Artifact-Integrity-Check.yml](Artifact-Integrity-Check.yml)
 
 Detects tampering with published releases. Compares the artifacts on Maven Central, the S3 download site and its CDN with the Sigstore-signed `SHA256SUMS` on the GitHub release (releases 9.6.0 and later). Mismatches are posted to the team Slack channel and fail the run. Anything else that needs a look is posted to the bots channel.
 

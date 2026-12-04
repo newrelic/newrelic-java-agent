@@ -1,8 +1,8 @@
-name: Release - Check artifact integrity
+name: Artifact Integrity Check
 
 # The mode is in the run name so that a quick-audit run can see whether a full-audit is running. Keep the cron in step with
 # FULL_AUDIT_SCHEDULE below.
-run-name: Release - Check artifact integrity (${{ inputs.mode || (github.event.schedule == '17 5,17 * * *' && 'full-audit' || 'quick-audit') }})
+run-name: Artifact Integrity Check (${{ inputs.mode || (github.event.schedule == '17 5,17 * * *' && 'full-audit' || 'quick-audit') }})
 
 # Compares the published artifacts of recent releases (Maven Central, the S3 download site and its CDN) with the
 # Sigstore-signed SHA256SUMS on the GitHub release, to detect tampering after publication.
@@ -94,7 +94,7 @@ jobs:
 
           # A full-audit checks the latest release too, so a scheduled quick-audit run has nothing to add while one is running
           if [ "$EVENT_NAME" = schedule ] && [ "$MODE" = quick-audit ]; then
-            FULL_AUDITS=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow Release-Integrity-Check.yml --limit 20 --json databaseId,displayTitle,status \
+            FULL_AUDITS=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow Artifact-Integrity-Check.yml --limit 20 --json databaseId,displayTitle,status \
               | jq --argjson self "$RUN_ID" '[ .[] | select(.databaseId != $self and (.status == "in_progress" or .status == "queued" or .status == "waiting")
                                                        and (.displayTitle | endswith("(full-audit)"))) ] | length')
             if [ "$FULL_AUDITS" -gt 0 ]; then
