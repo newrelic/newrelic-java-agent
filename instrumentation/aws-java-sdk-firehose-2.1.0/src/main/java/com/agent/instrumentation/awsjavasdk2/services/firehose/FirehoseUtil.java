@@ -59,7 +59,12 @@ public class FirehoseUtil {
             return null;
         }
 
-        return "arn:aws:firehose:" + region + ':' + accountId + ":deliverystream/" + streamRawData.getStreamName();
+        String partition = streamRawData.getPartition();
+        if (partition == null) {
+            return null;
+        }
+
+        return "arn:" + partition + ":firehose:" + region + ':' + accountId + ":deliverystream/" + streamRawData.getStreamName();
     }
 
 }
