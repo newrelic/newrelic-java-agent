@@ -1,0 +1,249 @@
+name: Release - Check artifact integrity
+
+# The mode is in the run name so that a quick-audit run can see whether a full-audit is running. Keep the cron in step with
+# FULL_AUDIT_SCHEDULE below.
+run-name: Release - Check artifact integrity (${{ inputs.mode || (github.event.schedule == '17 5,17 * * *' && 'full-audit' || 'quick-audit') }})
+
+# Compares the published artifacts of recent releases (Maven Central, the S3 download site and its CDN) with the
+# Sigstore-signed SHA256SUMS on the GitHub release, to detect tampering after publication.
+#
+#   quick-audit  every 15 minutes: the latest release, cheap checks only
+#   full-audit   twice a day: the latest release and the previous ones, with every artifact downloaded and hashed
+#
+# Mismatches are posted to the team channel and fail the run. Anything else that needs a look goes to the bots channel.
+# See automation/release/check-release-integrity.sh for what is checked and route-integrity-results.sh for when a
+# finding becomes an alert.
+
+permissions:
+  contents: read
+
+on:
+  # Schedules are disabled until the workflow has been tested on GitHub with manual runs. To enable them, uncomment
+  # these lines. Keep the two crons in step with QUICK_AUDIT_SCHEDULE and FULL_AUDIT_SCHEDULE below: the schedule that
+  # fired selects the mode.
+  # schedule:
+  #   - cron: '*/15 * * * *'
+  #   - cron: '17 5,17 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'quick-audit: the latest release, cheap checks. full-audit: the latest and previous releases, full checks.'
+        type: choice
+        options:
+          - quick-audit
+          - full-audit
+        default: quick-audit
+      release_tag:
+        description: 'Check only this release (e.g. v9.6.0) instead of selecting by mode. Optional.'
+        type: string
+        required: false
+      notify:
+        description: 'Post alerts to Slack. Off by default so a manual run can be used for testing.'
+        type: boolean
+        default: false
+
+env:
+  QUICK_AUDIT_SCHEDULE: '*/15 * * * *'
+  FULL_AUDIT_SCHEDULE: '17 5,17 * * *'
+  # How many releases before the latest a full-audit also checks
+  FULL_AUDIT_PREVIOUS_RELEASES: 5
+  # Releases before this have no signed SHA256SUMS to check against
+  FIRST_SIGNED_VERSION: 9.6.0
+
+# A run of a mode that is still going when the next one of that mode is due finishes first, and one waiting run is kept.
+# Each mode has its own group. A scheduled quick-audit run skips itself while a full-audit is running (see the select job).
+concurrency:
+  group: release-integrity-${{ inputs.mode || github.event.schedule }}
+  cancel-in-progress: false
+
+jobs:
+  select:
+    name: Select releases
+    # Scheduled runs only make sense here, not in forks
+    if: github.repository == 'newrelic/newrelic-java-agent'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read   # list the workflow runs, to see whether a full-audit is running
+    outputs:
+      skip: ${{ steps.select.outputs.skip }}
+      mode: ${{ steps.select.outputs.mode }}
+      full: ${{ steps.select.outputs.full }}
+      tags: ${{ steps.select.outputs.tags }}
+    steps:
+      - name: Select the releases to check
+        id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          SCHEDULE: ${{ github.event.schedule }}
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          if [ "$EVENT_NAME" = schedule ]; then
+            case "$SCHEDULE" in
+              "$QUICK_AUDIT_SCHEDULE") MODE=quick-audit ;;
+              "$FULL_AUDIT_SCHEDULE") MODE=full-audit ;;
+              *) echo "::error::The schedule '$SCHEDULE' is neither QUICK_AUDIT_SCHEDULE nor FULL_AUDIT_SCHEDULE. Update them to match the cron lines under 'on'."; exit 1 ;;
+            esac
+          else
+            MODE=$INPUT_MODE
+          fi
+
+          # A full-audit checks the latest release too, so a scheduled quick-audit run has nothing to add while one is running
+          if [ "$EVENT_NAME" = schedule ] && [ "$MODE" = quick-audit ]; then
+            FULL_AUDITS=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow Release-Integrity-Check.yml --limit 20 --json databaseId,displayTitle,status \
+              | jq --argjson self "$RUN_ID" '[ .[] | select(.databaseId != $self and (.status == "in_progress" or .status == "queued" or .status == "waiting")
+                                                       and (.displayTitle | endswith("(full-audit)"))) ] | length')
+            if [ "$FULL_AUDITS" -gt 0 ]; then
+              echo "A full-audit run is in progress, so this quick-audit run is skipped." | tee -a "$GITHUB_STEP_SUMMARY"
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+
+          if [ -n "$INPUT_TAG" ]; then
+            if ! [[ "$INPUT_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::release_tag '$INPUT_TAG' isn't a release tag like v9.6.0."
+              exit 1
+            fi
+            TAGS=$(jq -cn --arg tag "$INPUT_TAG" '[$tag]')
+          else
+            COUNT=1
+            [ "$MODE" = full-audit ] && COUNT=$((FULL_AUDIT_PREVIOUS_RELEASES + 1))
+            TAGS=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 100 --json tagName,publishedAt \
+              | jq -c --arg first "$FIRST_SIGNED_VERSION" --argjson count "$COUNT" '
+                  def version: ltrimstr("v") | split(".") | map(tonumber);
+                  [ .[] | select(.tagName | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))
+                        | select((.tagName | version) >= ($first | version)) ]
+                  | sort_by(.publishedAt) | reverse | .[:$count] | map(.tagName)')
+          fi
+          if [ "$(jq length <<< "$TAGS")" -eq 0 ]; then
+            echo "::error::No release at or after $FIRST_SIGNED_VERSION was found to check. Look at 'gh release list' for $GITHUB_REPOSITORY."
+            exit 1
+          fi
+
+          FULL=false
+          [ "$MODE" = full-audit ] && FULL=true
+          {
+            echo "mode=$MODE"
+            echo "full=$FULL"
+            echo "tags=$TAGS"
+          } >> "$GITHUB_OUTPUT"
+          echo "$MODE: $TAGS (full checks: $FULL)" >> "$GITHUB_STEP_SUMMARY"
+
+  check:
+    name: Check ${{ matrix.tag }}
+    needs: select
+    if: needs.select.outputs.skip != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ needs.select.outputs.full == 'true' && 60 || 10 }}
+    permissions:
+      contents: read
+      attestations: read
+    strategy:
+      fail-fast: false
+      matrix:
+        tag: ${{ fromJSON(needs.select.outputs.tags) }}
+    steps:
+      - name: Checkout Self
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # pin@v6
+
+      - name: Install Sigstore CLI
+        run: pipx install sigstore==4.5.0
+
+      # The check script's exit code isn't what decides the run: its results are routed to alerts below, and the report
+      # job fails the run if any of them is for the team.
+      - name: Check the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ matrix.tag }}
+          FULL: ${{ needs.select.outputs.full }}
+        run: |
+          ARGS=()
+          [ "$FULL" = true ] && ARGS+=(--full)
+          STATUS=0
+          ./automation/release/check-release-integrity.sh "${ARGS[@]}" "$RELEASE_TAG" "$RUNNER_TEMP/check" || STATUS=$?
+          echo "check-release-integrity.sh exited with $STATUS"
+
+      - name: Decide which findings are alerts
+        env:
+          RELEASE_TAG: ${{ matrix.tag }}
+        run: ./automation/release/route-integrity-results.sh "$RELEASE_TAG" "$RUNNER_TEMP/check" "$RUNNER_TEMP/routed"
+
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # pin@v7
+        with:
+          name: integrity-${{ matrix.tag }}
+          path: ${{ runner.temp }}/routed
+          retention-days: 7
+          if-no-files-found: ignore
+
+  report:
+    name: Report
+    needs: [select, check]
+    # Runs even when a check job failed or was cancelled, so that a check that didn't finish is reported, not silent
+    if: always() && github.repository == 'newrelic/newrelic-java-agent' && needs.select.outputs.skip != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # Holds the Slack webhook secrets SLACK_WEBHOOK_TEAM and SLACK_WEBHOOK_BOTS
+    environment: release-integrity-alerts
+    steps:
+      - name: Checkout Self
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # pin@v6
+
+      - name: Download the results
+        if: needs.select.result == 'success'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # pin@v8
+        with:
+          path: results
+          pattern: integrity-*
+
+      # A release whose results are missing (the check job was cancelled or failed early) gets a CHECK_FAILED alert for
+      # the bots channel. If no releases could be selected at all there is nothing to name, so that is reported as one.
+      - name: Summarize and collect alerts
+        env:
+          TAGS: ${{ needs.select.outputs.tags }}
+          MODE: ${{ needs.select.outputs.mode }}
+          SELECT_RESULT: ${{ needs.select.result }}
+        run: |
+          mkdir -p alerts
+          ARGS=()
+          if [ "$SELECT_RESULT" != success ]; then
+            printf 'bots\tCHECK_FAILED\t-\tselect\treleases\tno releases could be selected, so nothing was checked. See the Select releases job.\n' > alerts/select.tsv
+            MODE=${MODE:-unknown}
+          else
+            for TAG in $(jq -r '.[]' <<< "$TAGS"); do
+              DIR=results/integrity-$TAG
+              if [ ! -s "$DIR/results.tsv" ]; then
+                printf 'bots\tCHECK_FAILED\t%s\tcheck\tresults\tthe check job produced no results. See the Check %s job.\n' "$TAG" "$TAG" > "alerts/$TAG.tsv"
+              else
+                cp "$DIR/alerts.tsv" "alerts/$TAG.tsv"
+              fi
+              ARGS+=("$TAG=$DIR/results.tsv")
+            done
+          fi
+          RUN_URL=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
+          if [ ${#ARGS[@]} -gt 0 ]; then
+            ./automation/release/summarize-integrity-results.sh --mode "$MODE" --run-url "$RUN_URL" "${ARGS[@]}" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No releases were checked." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Post alerts to Slack
+        if: github.event_name == 'schedule' || inputs.notify
+        env:
+          SLACK_WEBHOOK_TEAM: ${{ secrets.SLACK_WEBHOOK_TEAM }}
+          SLACK_WEBHOOK_BOTS: ${{ secrets.SLACK_WEBHOOK_BOTS }}
+        run: |
+          ./automation/release/post-integrity-alerts.sh "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" alerts/*.tsv
+
+      - name: Fail the run if there are team alerts
+        run: |
+          if grep -q '^team' alerts/*.tsv; then
+            echo "::error::Release artifact integrity alerts for the team were raised. See the job summary."
+            exit 1
+          fi

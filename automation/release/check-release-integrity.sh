@@ -19,14 +19,20 @@
 #   OK            a check passed
 #   MISMATCH      evidence of tampering: a hash, signature, certificate claim or the release tag doesn't match
 #   MISSING       something expected isn't published (yet). The caller decides how long to allow
-#   ANOMALY       an S3 object was modified well after its release was copied. Not proof of tampering
+#   ANOMALY       something unusual that couldn't be settled by hashing it: an unexpected file, a CDN copy that differs
+#                 while it may still be a cached older one, or a release commit that isn't on main
+#   NOTE          something unusual (an S3 object modified well after its release was copied) that was hashed on the
+#                 bucket and the CDN and found to match the signed SHA256SUMS. Informational only
 #   CHECK_FAILED  the check couldn't run (network error, tool failure). Says nothing about the artifacts
 #   NO_BASELINE   a release from before signed SHA256SUMS existed, so nothing can be checked. A newer release without
 #                 one is MISSING instead, because removing the baseline assets must never make a release look clean
 #   GONE          the release or its tag no longer exists
 #
-# Exit codes: 0 nothing but OK or NO_BASELINE, 1 usage error, 2 at least one MISMATCH, 3 otherwise (a finding other
-# than OK, MISMATCH or NO_BASELINE).
+# Also writes <work-dir>/context.env with the timestamps (epoch seconds) that grace periods are measured from:
+#   published_at   when the GitHub release was published
+#   maven_since    when a file of the release appeared on Maven Central (one line per file, earliest counts)
+#
+# Exit codes: 0 nothing but OK, NOTE or NO_BASELINE, 1 usage error, 2 at least one MISMATCH, 3 otherwise.
 #
 # Requires: bash, curl, jq, openssl, sigstore (pipx install sigstore), gh (authenticated), and for --full also
 # unzip, gpg and sha256sum or shasum
@@ -86,6 +92,12 @@ AGENT_ZIP=newrelic-java-${VERSION}.zip
 
 mkdir -p "${SUMS_DIR}"
 : > "${RESULTS}"
+: > "${WORK_DIR}/context.env"
+
+# write_context <key> <epoch seconds>
+write_context() {
+  printf '%s=%s\n' "$1" "$2" >> "${WORK_DIR}/context.env"
+}
 
 # record <class> <channel> <file> <detail>
 record() {
@@ -98,7 +110,7 @@ finish() {
   if grep -q '^MISMATCH' "${RESULTS}"; then
     echo "Result for ${RELEASE_TAG}: MISMATCH"
     exit 2
-  elif grep -qv -e '^OK' -e '^NO_BASELINE' "${RESULTS}"; then
+  elif grep -qv -e '^OK' -e '^NO_BASELINE' -e '^NOTE' "${RESULTS}"; then
     echo "Result for ${RELEASE_TAG}: not clean, see findings above"
     exit 3
   fi
@@ -109,6 +121,14 @@ finish() {
 for TOOL in curl jq openssl sigstore gh; do
   command -v ${TOOL} > /dev/null || { record CHECK_FAILED tooling "${TOOL}" "${TOOL} is not installed. Install it and re-run."; finish; }
 done
+
+# Reads HTTP response headers on stdin and prints the Last-Modified time as epoch seconds, or nothing.
+last_modified_epoch() {
+  local MODIFIED
+  MODIFIED=$(tr -d '\r' | awk 'tolower($1) == "last-modified:" { sub(/^[^:]*: */, ""); print }')
+  [ -n "${MODIFIED}" ] || return 0
+  jq -rn --arg t "${MODIFIED}" '$t | strptime("%a, %d %b %Y %H:%M:%S GMT") | mktime' 2> /dev/null
+}
 
 # retry <command...>: runs the command up to 3 times
 retry() {
@@ -138,16 +158,23 @@ certificate_claim() {
 }
 
 establish_baseline() {
-  local ASSETS
-  ASSETS=$(gh release view "${RELEASE_TAG}" --repo "${REPOSITORY}" --json assets --jq '.assets[].name' 2>&1)
+  local RELEASE_JSON ASSETS PUBLISHED_AT
+  RELEASE_JSON=$(gh release view "${RELEASE_TAG}" --repo "${REPOSITORY}" --json assets,publishedAt 2>&1)
   if [ $? -ne 0 ]; then
-    if echo "${ASSETS}" | grep -qi "release not found"; then
+    if echo "${RELEASE_JSON}" | grep -qi "release not found"; then
       record GONE github "${RELEASE_TAG}" "the release no longer exists"
+      # Whether it ever reached Maven Central tells a release that vanished before publication from one deleted after.
+      local SINCE
+      SINCE=$(retry curl -sI --connect-timeout 30 --max-time 60 "${MAVEN_BASE_URL}/newrelic-agent/${VERSION}/${AGENT_JAR}" | last_modified_epoch)
+      [ -n "${SINCE}" ] && write_context maven_since "${SINCE}"
     else
-      record CHECK_FAILED github "${RELEASE_TAG}" "couldn't read the release: ${ASSETS}"
+      record CHECK_FAILED github "${RELEASE_TAG}" "couldn't read the release: ${RELEASE_JSON}"
     fi
     return 1
   fi
+  ASSETS=$(echo "${RELEASE_JSON}" | jq -r '.assets[].name')
+  PUBLISHED_AT=$(echo "${RELEASE_JSON}" | jq -r '.publishedAt // empty | fromdateiso8601')
+  [ -n "${PUBLISHED_AT}" ] && write_context published_at "${PUBLISHED_AT}"
   if ! echo "${ASSETS}" | grep -qx "SHA256SUMS" || ! echo "${ASSETS}" | grep -qx "SHA256SUMS.sigstore.json"; then
     if version_at_least "${VERSION}" "${FIRST_SIGNED_VERSION}"; then
       # Either the release workflow hasn't finished attaching the files, or someone removed them.
@@ -250,6 +277,31 @@ folder_anchor() {
   echo "${ANCHOR}"
 }
 
+# An object modified well after its folder was copied is only a signal. Hash it on the bucket and the CDN: a match is a
+# NOTE (informational), a mismatch is recorded as a MISMATCH, and an object that can't be hashed stays an ANOMALY.
+# check_late_object <folder> <name> <delta text> <folder copied at (epoch)>
+check_late_object() {
+  local FOLDER=$1 NAME=$2 DELTA=$3 COPIED=$4 EXPECTED MATCHES=true
+  local WHAT="modified later than the folder's SHA256SUMS ${DELTA}, window is ${TIMING_WINDOW_SECONDS}s"
+
+  if [ "${FOLDER}" != "${VERSION}" ]; then
+    # current/ may hold another release's files, so this release's signed list can't judge them. The full check does.
+    record ANOMALY s3 "${FOLDER}/${NAME}" "${WHAT}. Not hashed: ${FOLDER}/ may hold another release"
+    return
+  fi
+  [ "${NAME}" = newrelic.yml ] && ensure_yml_hash
+  EXPECTED=$(expected_for_name "${NAME}")
+  if [ -z "${EXPECTED}" ]; then
+    record ANOMALY s3 "${FOLDER}/${NAME}" "${WHAT}. Not hashed: the signed list has nothing to compare it with"
+    return
+  fi
+  check_download s3 "${S3_BASE_URL}" "${FOLDER}" "${NAME}" "${EXPECTED}" "${COPIED}" || MATCHES=false
+  check_download cdn "${CDN_BASE_URL}" "${FOLDER}" "${NAME}" "${EXPECTED}" "${COPIED}" || MATCHES=false
+  if [ "${MATCHES}" = "true" ]; then
+    record NOTE s3 "${FOLDER}/${NAME}" "${WHAT}, but its content matches the signed SHA256SUMS on the bucket and the CDN"
+  fi
+}
+
 # check_s3_timing <folder> <label> <required file>...
 # Leaves the folder's listing in S3_LISTING for the caller.
 check_s3_timing() {
@@ -275,13 +327,13 @@ check_s3_timing() {
   local ANCHOR
   ANCHOR=$(folder_anchor "${S3_LISTING}")
 
-  local LATE
+  local LATE NAME DELTA
   LATE=$(echo "${S3_LISTING}" | awk -F'\t' -v anchor="${ANCHOR}" -v window="${TIMING_WINDOW_SECONDS}" \
     '$3 - anchor > window { printf "%s (+%ds)\n", $1, $3 - anchor }')
   if [ -n "${LATE}" ]; then
-    echo "${LATE}" | while read -r NAME DELTA; do
-      record ANOMALY s3 "${FOLDER}/${NAME}" "modified later than the folder's SHA256SUMS ${DELTA}, window is ${TIMING_WINDOW_SECONDS}s"
-    done
+    while read -r NAME DELTA; do
+      check_late_object "${FOLDER}" "${NAME}" "${DELTA}" "${ANCHOR}"
+    done <<< "${LATE}"
   else
     record OK s3 "${LABEL}" "all $(echo "${S3_LISTING}" | wc -l | tr -d ' ') objects within ${TIMING_WINDOW_SECONDS}s of the folder's SHA256SUMS"
   fi
@@ -293,14 +345,15 @@ check_s3_timing() {
 
 # check_maven_bundle <artifact id> <file name>
 check_maven_bundle() {
-  local URL=${MAVEN_BASE_URL}/$1/${VERSION}/$2 EXPECTED STATUS BUNDLE SIGNED SIZE S3_SIZE
+  local URL=${MAVEN_BASE_URL}/$1/${VERSION}/$2 EXPECTED STATUS HEADERS BUNDLE SIGNED SIZE S3_SIZE SINCE
   EXPECTED=$(expected_hash "$2")
   if [ -z "${EXPECTED}" ]; then
     record MISMATCH maven "$2" "isn't listed in the signed SHA256SUMS"
     return
   fi
 
-  STATUS=$(retry curl -s -o /dev/null -w '%{http_code}' -I "${URL}")
+  HEADERS=$(retry curl -sI --connect-timeout 30 --max-time 60 "${URL}" | tr -d '\r')
+  STATUS=$(echo "${HEADERS}" | awk 'NR == 1 { print $2 }')
   case "${STATUS}" in
     200) ;;
     404) record MISSING maven "$2" "not on Maven Central yet"; return ;;
@@ -320,7 +373,10 @@ check_maven_bundle() {
   fi
 
   # Size must also agree with the S3 copy, a cheap cross-channel consistency check.
-  SIZE=$(retry curl -sI "${URL}" | tr -d '\r' | awk 'tolower($1) == "content-length:" { print $2 }')
+  SIZE=$(echo "${HEADERS}" | awk 'tolower($1) == "content-length:" { print $2 }')
+  # When the file appeared on Maven Central, for the S3 grace period (the S3 copy can only start after that).
+  SINCE=$(echo "${HEADERS}" | last_modified_epoch)
+  [ -n "${SINCE}" ] && write_context maven_since "${SINCE}"
   S3_SIZE=$(echo "${VERSIONED_LISTING}" | awk -F'\t' -v name="$2" '$1 == name { print $2 }')
   if [ -z "${SIZE}" ]; then
     record CHECK_FAILED maven "$2" "Maven Central didn't report a Content-Length, so the size couldn't be compared with S3"
@@ -347,6 +403,26 @@ sha256_of() {
 
 # Hash of newrelic/newrelic.yml inside the verified zip. Empty until the Maven zip has been verified.
 YML_HASH=
+YML_HASH_TRIED=false
+
+# Sets YML_HASH from the zip on Maven Central, after checking that zip against the signed list. The full tier sets it
+# from the fully verified zip instead.
+ensure_yml_hash() {
+  local ZIP=${WORK_DIR}/yml-source.zip
+  if [ -n "${YML_HASH}" ] || [ "${YML_HASH_TRIED}" = "true" ]; then
+    return 0
+  fi
+  YML_HASH_TRIED=true
+  command -v unzip > /dev/null || return 0
+  retry curl -sf --connect-timeout 30 --max-time 900 -o "${ZIP}" "${MAVEN_BASE_URL}/newrelic-java/${VERSION}/${AGENT_ZIP}" || return 0
+  if [ "$(sha256_of "${ZIP}")" != "$(expected_hash "${AGENT_ZIP}")" ]; then
+    record MISMATCH maven "${AGENT_ZIP}" "the zip downloaded from Maven Central differs from the signed SHA256SUMS"
+  else
+    unzip -p "${ZIP}" newrelic/newrelic.yml > "${WORK_DIR}/newrelic.yml" 2> /dev/null \
+      && YML_HASH=$(sha256_of "${WORK_DIR}/newrelic.yml")
+  fi
+  rm -f "${ZIP}"
+}
 
 # Downloads the jar and zip from Maven Central and verifies them completely with verify-release-artifacts.sh.
 check_maven_full() {
@@ -425,6 +501,7 @@ expected_for_name() {
 }
 
 # check_download <channel> <base url> <folder> <name> <expected hash> <folder copied at (epoch)>
+# Succeeds only if the download matched the expected hash. Every outcome is also recorded.
 check_download() {
   local CHANNEL=$1 URL=$2/${S3_AGENT_PREFIX}/$3/$4 FOLDER=$3 NAME=$4 EXPECTED=$5 COPIED=$6
   local FILE=${WORK_DIR}/download.tmp STATUS CURL_STATUS ACTUAL AGE DETAIL
@@ -435,12 +512,12 @@ check_download() {
     # A transfer that broke off mid-body still reports the HTTP status of its headers, so it can't be hashed.
     record CHECK_FAILED "${CHANNEL}" "${FOLDER}/${NAME}" "download failed (curl exit ${CURL_STATUS}) from ${URL}"
     rm -f "${FILE}"
-    return
+    return 1
   fi
   case "${STATUS}" in
     200) ;;
-    404) record MISSING "${CHANNEL}" "${FOLDER}/${NAME}" "HTTP 404 from ${URL}"; rm -f "${FILE}"; return ;;
-    *) record CHECK_FAILED "${CHANNEL}" "${FOLDER}/${NAME}" "HTTP ${STATUS} from ${URL}"; rm -f "${FILE}"; return ;;
+    404) record MISSING "${CHANNEL}" "${FOLDER}/${NAME}" "HTTP 404 from ${URL}"; rm -f "${FILE}"; return 1 ;;
+    *) record CHECK_FAILED "${CHANNEL}" "${FOLDER}/${NAME}" "HTTP ${STATUS} from ${URL}"; rm -f "${FILE}"; return 1 ;;
   esac
   ACTUAL=$(sha256_of "${FILE}")
   case "${NAME}" in
@@ -450,7 +527,7 @@ check_download() {
 
   if [ "${ACTUAL}" = "${EXPECTED}" ]; then
     record OK "${CHANNEL}" "${FOLDER}/${NAME}" "matches the signed SHA256SUMS"
-    return
+    return 0
   fi
   DETAIL="has SHA-256 ${ACTUAL:0:16}…, expected ${EXPECTED:0:16}…${DETAIL}"
   AGE=$(( $(date +%s) - COPIED ))
@@ -459,6 +536,7 @@ check_download() {
   else
     record MISMATCH "${CHANNEL}" "${FOLDER}/${NAME}" "${DETAIL}"
   fi
+  return 1
 }
 
 # check_s3_content <folder> <listing>: hashes every object in the folder, through the bucket and through the CDN

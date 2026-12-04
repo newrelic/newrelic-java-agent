@@ -260,6 +260,24 @@ Downloads every artifact listed in a release's `SHA256SUMS` from Maven Central, 
 
 - Version created in Github. 
 
+### Release - Check artifact integrity
+[Release-Integrity-Check.yml](Release-Integrity-Check.yml)
+
+Detects tampering with published releases. Compares the artifacts on Maven Central, the S3 download site and its CDN with the Sigstore-signed `SHA256SUMS` on the GitHub release (releases 9.6.0 and later). Mismatches are posted to the team Slack channel and fail the run. Anything else that needs a look is posted to the bots channel.
+
+The alerts use the Slack webhooks in the `release-integrity-alerts` environment: secrets `SLACK_WEBHOOK_TEAM` and `SLACK_WEBHOOK_BOTS`. Each webhook belongs to a Slack workflow (Workflow Builder, starts with a webhook) with three text variables, `heading`, `alerts` and `url`, which it puts in a message. See `automation/release/post-integrity-alerts.sh`.
+
+#### Parameters
+
+- **mode** - `quick-audit` (the latest release, cheap checks) or `full-audit` (the latest and the 5 previous releases, every artifact downloaded and hashed).
+- **release_tag** - Check only this release, e.g. `v9.6.0`. Optional.
+- **notify** - Post alerts to Slack. Off by default, so a manual run can be used for testing.
+
+#### Triggers
+
+- Manually.
+- Every 15 minutes (`quick-audit`) and twice a day (`full-audit`). The schedules are currently commented out in the workflow.
+
 ---
 
 ## Reusable workflows

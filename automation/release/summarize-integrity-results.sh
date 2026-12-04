@@ -9,6 +9,9 @@
 #   <tag>=<file>  one per release checked. A missing or empty results file is reported as a failed check, never as a
 #                 clean one, because it means the check didn't finish.
 #
+# Classes NOTE (unusual but verified fine) and PENDING (not published yet, still inside its grace period) are
+# informational: they are listed under Notes and don't count as findings.
+#
 # Always exits 0 (1 on a usage error): the check script's exit code, not this report, decides whether a run fails.
 
 usage() {
@@ -32,6 +35,7 @@ trap 'rm -rf "${WORK}"' EXIT
 : > "${WORK}/problems"
 : > "${WORK}/releases"
 : > "${WORK}/no-baseline"
+: > "${WORK}/notes"
 
 # Escapes text that comes from channels we don't trust (S3 key names, error output) so it can't break the tables or
 # inject Markdown or HTML into the summary.
@@ -48,7 +52,7 @@ rank() {
     ANOMALY) echo 3 ;;
     MISSING) echo 4 ;;
     CHECK_FAILED) echo 5 ;;
-    NO_BASELINE) echo 6 ;;
+    NO_BASELINE|NOTE|PENDING) echo 6 ;;
     OK) echo 7 ;;
     *) echo 0 ;;
   esac
@@ -65,6 +69,8 @@ for ARG in "$@"; do
   COUNT_OK=0
   COUNT_PROBLEMS=0
   WORST=7
+  HAS_PENDING=false
+  HAS_NO_BASELINE=false
 
   if [ ! -s "${FILE}" ]; then
     printf '%s\t%s\t%s\t%s\t%s\n' "${TAG}" CHECK_FAILED check results "no results were produced, so the check didn't finish" >> "${ROWS}"
@@ -83,7 +89,10 @@ for ARG in "$@"; do
       printf '%s\t%s\t%s\t%s\n' "${CLASS}" "${CHANNEL}" "${NAME}" "${DETAIL}" >> "${ROWS}"
       case "${CLASS}" in
         OK) COUNT_OK=$((COUNT_OK + 1)) ;;
-        NO_BASELINE) printf '%s\t%s\n' "${TAG}" "${DETAIL}" >> "${WORK}/no-baseline" ;;
+        NO_BASELINE) printf '%s\t%s\n' "${TAG}" "${DETAIL}" >> "${WORK}/no-baseline"; HAS_NO_BASELINE=true ;;
+        NOTE|PENDING)
+          printf '%s\t%s\t%s\t%s\t%s\n' "${TAG}" "${CLASS}" "${CHANNEL}" "${NAME}" "${DETAIL}" >> "${WORK}/notes"
+          [ "${CLASS}" = PENDING ] && HAS_PENDING=true ;;
         *) COUNT_PROBLEMS=$((COUNT_PROBLEMS + 1))
            printf '%s\t%s\t%s\t%s\t%s\t%s\n' "${R}" "${TAG}" "${CLASS}" "${CHANNEL}" "${NAME}" "${DETAIL}" >> "${WORK}/problems" ;;
       esac
@@ -94,8 +103,11 @@ for ARG in "$@"; do
   case "${WORST}" in
     1) STATUS="MISMATCH" ;;
     2|3|4|5) STATUS="needs attention" ;;
-    6) STATUS="no baseline" ;;
-    *) STATUS="passed" ;;
+    *)
+      if [ "${HAS_PENDING}" = "true" ]; then STATUS="pending"
+      elif [ "${HAS_NO_BASELINE}" = "true" ]; then STATUS="no baseline"
+      else STATUS="passed"
+      fi ;;
   esac
   printf '%s\t%s\t%s\t%s\t%s\n' "${INDEX}" "${TAG}" "${STATUS}" "${COUNT_OK}" "${COUNT_PROBLEMS}" >> "${WORK}/releases"
 done
@@ -125,6 +137,19 @@ if [ "${PROBLEMS}" -gt 0 ]; then
   sort -s -n -t "$(printf '\t')" -k1,1 "${WORK}/problems" | while IFS=$'\t' read -r _ TAG CLASS CHANNEL NAME DETAIL; do
     echo "| ${TAG} | **${CLASS}** | ${CHANNEL} | ${NAME} | ${DETAIL} |"
   done
+  echo
+fi
+
+if [ -s "${WORK}/notes" ]; then
+  echo "### Notes"
+  echo
+  echo "Not findings: pending items are still inside their grace period, and notes were unusual but checked and found fine."
+  echo
+  echo "| Release | Class | Channel | File | Detail |"
+  echo "|---|---|---|---|---|"
+  while IFS=$'\t' read -r TAG CLASS CHANNEL NAME DETAIL; do
+    echo "| ${TAG} | ${CLASS} | ${CHANNEL} | ${NAME} | ${DETAIL} |"
+  done < "${WORK}/notes"
   echo
 fi
 
