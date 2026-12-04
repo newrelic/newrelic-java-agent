@@ -63,11 +63,7 @@ public class DeliveryStreamRawData {
         if (config == null) {
             return null;
         }
-        Region option = config.option(AwsClientOption.AWS_REGION);
-        if (option == null) {
-            return null;
-        }
-        return option;
+        return config.option(AwsClientOption.AWS_REGION);
     }
 
     //For v2 modules like this one, the partition is available via the metadata api.
