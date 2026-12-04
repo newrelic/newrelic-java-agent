@@ -48,14 +48,48 @@ public class DAXUtilTest {
     @Test
     public void testFindRegion() {
         configuration = createConfigurationWithRegion(Region.US_EAST_2);
-        assertEquals("us-east-2", DAXUtil.findRegion(configuration));
+        assertEquals(Region.US_EAST_2, DAXUtil.findRegion(configuration));
     }
 
     @Test
     public void testFindRegion_usEast1() {
-        // Test that findRegion correctly returns the region ID for US_EAST_1
+        // Test that findRegion correctly returns US_EAST_1
         configuration = createConfigurationWithRegion(Region.US_EAST_1);
-        assertEquals("us-east-1", DAXUtil.findRegion(configuration));
+        assertEquals(Region.US_EAST_1, DAXUtil.findRegion(configuration));
+    }
+
+    @Test
+    public void testGetPartitionFromRegion() {
+        assertEquals("aws", DAXUtil.getPartitionFromRegion(Region.US_EAST_1));
+        assertEquals("aws-us-gov", DAXUtil.getPartitionFromRegion(Region.US_GOV_EAST_1));
+        assertEquals("aws-cn", DAXUtil.getPartitionFromRegion(Region.CN_NORTH_1));
+        assertEquals("aws-iso", DAXUtil.getPartitionFromRegion(Region.of("us-iso-east-1")));
+        assertEquals("aws", DAXUtil.getPartitionFromRegion(Region.of("mars-north-1")));
+        assertNull(DAXUtil.getPartitionFromRegion(null));
+    }
+
+    @Test
+    public void testGetArnAlternatePartitions() {
+        Object sdkClient = new Object();
+        when(AgentBridge.cloud.getAccountInfo(eq(sdkClient), eq(CloudAccountInfo.AWS_ACCOUNT_ID)))
+                .thenReturn("123456789");
+
+        assertEquals("arn:aws-us-gov:dynamodb:us-gov-west-1:123456789:table/test",
+                DAXUtil.getArn("test", sdkClient, createConfigurationWithRegion(Region.US_GOV_WEST_1)));
+        assertEquals("arn:aws-cn:dynamodb:cn-north-1:123456789:table/test",
+                DAXUtil.getArn("test", sdkClient, createConfigurationWithRegion(Region.CN_NORTH_1)));
+        assertEquals("arn:aws-iso:dynamodb:us-iso-east-1:123456789:table/test",
+                DAXUtil.getArn("test", sdkClient, createConfigurationWithRegion(Region.of("us-iso-east-1"))));
+    }
+
+    @Test
+    public void testGetArnUnknownRegionUsesDefault() {
+        Object sdkClient = new Object();
+        when(AgentBridge.cloud.getAccountInfo(eq(sdkClient), eq(CloudAccountInfo.AWS_ACCOUNT_ID)))
+                .thenReturn("123456789");
+
+        assertEquals("arn:aws:dynamodb:foo-north-1:123456789:table/test",
+                DAXUtil.getArn("test", sdkClient, createConfigurationWithRegion(Region.of("foo-north-1"))));
     }
 
 
