@@ -9,11 +9,14 @@ package com.newrelic.agent.serverless;
 
 import com.newrelic.agent.MockServiceManager;
 import com.newrelic.agent.service.ServiceFactory;
+import com.newrelic.agent.trace.TransactionGuidFactory;
 import org.junit.Before;
 import org.junit.Test;
+import org.mockito.MockedStatic;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
+import static org.mockito.Mockito.mockStatic;
 
 public class ServerlessApiImplTest {
 
@@ -89,5 +92,25 @@ public class ServerlessApiImplTest {
         serverlessApi.setFunctionVersion("v1");
         serverlessApi.setFunctionVersion("v2");
         assertEquals("v2", serverlessApi.getFunctionVersion());
+    }
+
+    @Test
+    public void afterSnapStartRestore_resetsSalt() {
+        try (MockedStatic<TransactionGuidFactory> guidFactory = mockStatic(TransactionGuidFactory.class)) {
+            serverlessApi.afterSnapStartRestore();
+
+            guidFactory.verify(TransactionGuidFactory::resetSalt);
+        }
+    }
+
+    @Test
+    public void afterSnapStartRestore_whenSaltResetFails_doesNotThrow() {
+        try (MockedStatic<TransactionGuidFactory> guidFactory = mockStatic(TransactionGuidFactory.class)) {
+            guidFactory.when(TransactionGuidFactory::resetSalt).thenThrow(new IllegalStateException("reset failed"));
+
+            serverlessApi.afterSnapStartRestore();
+
+            guidFactory.verify(TransactionGuidFactory::resetSalt);
+        }
     }
 }

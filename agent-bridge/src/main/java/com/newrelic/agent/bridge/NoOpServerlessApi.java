@@ -33,4 +33,9 @@ public class NoOpServerlessApi implements ServerlessApi {
     public boolean isApmLambdaModeEnabled() {
         return false;
     }
+
+    @Override
+    public void afterSnapStartRestore() {
+        // No-op
+    }
 }
