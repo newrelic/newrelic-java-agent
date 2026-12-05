@@ -1,0 +1,13 @@
+plugins {
+    id "java-library"
+}
+
+apply from: '../gradle/script/spotbugs-config.gradle'
+apply from: '../gradle/script/jacoco.gradle'
+
+// Standalone New Relic collector client (preconnect/connect/harvest transport) intended for reuse
+// by the New Relic OpenTelemetry Java distro. Must stay Java 8 compatible and free of agent singletons.
+dependencies {
+    api 'com.googlecode.json-simple:json-simple:1.1'
+    implementation 'org.apache.httpcomponents:httpclient:4.5.13'
+}
