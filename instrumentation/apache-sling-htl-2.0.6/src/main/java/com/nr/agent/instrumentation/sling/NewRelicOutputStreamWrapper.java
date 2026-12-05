@@ -8,18 +8,26 @@
 package com.nr.agent.instrumentation.sling;
 
 import com.newrelic.api.agent.NewRelic;
-
 import javax.servlet.ServletOutputStream;
 import javax.servlet.WriteListener;
+
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class NewRelicOutputStreamWrapper extends ServletOutputStream {
     private final ServletOutputStream originalStream;
-    private boolean hasInjected = false;
+    private final AtomicBoolean hasInjected;
 
-    public NewRelicOutputStreamWrapper(ServletOutputStream originalStream) {
+    /**
+     * @param originalStream the stream to delegate to
+     * @param hasInjected injection flag shared by every wrapper created for the same response, so the
+     * script is written once even when the response hands out more than one wrapper. The flag is
+     * kept in a weak-keyed cache, so it must not hold a reference to this wrapper, the stream, or the response.
+     */
+    public NewRelicOutputStreamWrapper(ServletOutputStream originalStream, AtomicBoolean hasInjected) {
         this.originalStream = originalStream;
+        this.hasInjected = hasInjected;
     }
 
     @Override
@@ -34,7 +42,7 @@ public class NewRelicOutputStreamWrapper extends ServletOutputStream {
 
     @Override
     public void write(int b) throws IOException {
-        if (hasInjected) {
+        if (hasInjected.get()) {
             originalStream.write(b);
             return;
         }
@@ -49,7 +57,7 @@ public class NewRelicOutputStreamWrapper extends ServletOutputStream {
 
     @Override
     public void write(byte[] b, int off, int len) throws IOException {
-        if (hasInjected) {
+        if (hasInjected.get()) {
             originalStream.write(b, off, len);
             return;
         }
@@ -58,8 +66,9 @@ public class NewRelicOutputStreamWrapper extends ServletOutputStream {
 
     /**
      * Scans the incoming data for a <head> tag and injects the browser monitoring script
-     * immediately after it. All data passes directly to the underlying stream. Once injected,
-     * hasInjected is set and the public write() overrides skip this method entirely.
+     * immediately after it. All data passes directly to the underlying stream. The shared
+     * hasInjected flag is claimed with compareAndSet so only one writer injects the script; once it
+     * is set the public write() overrides skip this method entirely.
      */
     private void writeThrough(byte[] b, int off, int len) throws IOException {
         String data = new String(b, off, len, StandardCharsets.ISO_8859_1);
@@ -69,7 +78,7 @@ public class NewRelicOutputStreamWrapper extends ServletOutputStream {
             idx = data.indexOf("<HEAD>");
         }
 
-        if (idx >= 0) {
+        if (idx >= 0 && hasInjected.compareAndSet(false, true)) {
             int headEnd = idx + 6;
             originalStream.write(data.substring(0, headEnd).getBytes(StandardCharsets.ISO_8859_1));
             String scriptPayload = NewRelic.getBrowserTimingHeader();
@@ -80,7 +89,6 @@ public class NewRelicOutputStreamWrapper extends ServletOutputStream {
             if (headEnd < data.length()) {
                 originalStream.write(data.substring(headEnd).getBytes(StandardCharsets.ISO_8859_1));
             }
-            hasInjected = true;
         } else {
             // Write original bytes directly — no re-encoding
             originalStream.write(b, off, len);
@@ -98,6 +106,6 @@ public class NewRelicOutputStreamWrapper extends ServletOutputStream {
     }
 
     boolean hasInjected() {
-        return hasInjected;
+        return hasInjected.get();
     }
 }
