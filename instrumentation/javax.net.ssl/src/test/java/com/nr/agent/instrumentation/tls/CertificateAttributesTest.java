@@ -1,0 +1,94 @@
+/*
+ *
+ *  * Copyright 2026 New Relic Corporation. All rights reserved.
+ *  * SPDX-License-Identifier: Apache-2.0
+ *
+ */
+
+package com.nr.agent.instrumentation.tls;
+
+import org.junit.Test;
+
+import java.security.KeyPairGenerator;
+import java.io.InputStream;
+import java.security.PublicKey;
+import java.security.cert.CertificateFactory;
+import java.security.cert.X509Certificate;
+import java.util.HashMap;
+import java.util.Map;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+
+public class CertificateAttributesTest {
+
+    @Test
+    public void goldenCertificateNameMatchesTheOtherAgents() throws Exception {
+        X509Certificate certificate;
+        try (InputStream pem = CertificateAttributesTest.class.getResourceAsStream("/golden-dn-cert.pem")) {
+            certificate = (X509Certificate) CertificateFactory.getInstance("X.509").generateCertificate(pem);
+        }
+        assertEquals("OU=Dept+CN=localhost,O=Caf\u00e9,emailAddress=a@x.test,C=US",
+                CertificateAttributes.name(certificate.getSubjectX500Principal()));
+    }
+
+    @Test
+    public void edwardsCurvesAreNamedFromTheEncodedKey() {
+        assertEquals("Ed25519", CertificateAttributes.keyAlgorithm(encodedKey("EdDSA", 0x70)));
+        assertEquals("Ed448", CertificateAttributes.keyAlgorithm(encodedKey("1.3.101.113", 0x71)));
+        assertNull(CertificateAttributes.keySize(encodedKey("EdDSA", 0x70)));
+    }
+
+    @Test
+    public void otherAlgorithmsUseTheRuntimeName() throws Exception {
+        KeyPairGenerator generator = KeyPairGenerator.getInstance("DSA");
+        generator.initialize(1024);
+        PublicKey dsa = generator.generateKeyPair().getPublic();
+        assertEquals("DSA", CertificateAttributes.keyAlgorithm(dsa));
+        assertNull(CertificateAttributes.keySize(dsa));
+    }
+
+    @Test
+    public void serialNumberIsLowercaseHexWithoutLeadingZeros() throws Exception {
+        assertEquals("abc", CertificateAttributes.serialNumber(TestCertificates.rsaRoot().certificate));
+    }
+
+    @Test
+    public void stringsAreCappedAndNullsOmitted() {
+        StringBuilder longValue = new StringBuilder();
+        for (int i = 0; i < CertificateAttributes.MAX_STRING_LENGTH + 10; i++) {
+            longValue.append('a');
+        }
+        Map<String, Object> event = new HashMap<>();
+        CertificateAttributes.putIfPresent(event, "principalName", longValue.toString());
+        CertificateAttributes.putIfPresent(event, "peerHostName", null);
+        CertificateAttributes.putIfPresent(event, "keySize", 384);
+
+        assertEquals(CertificateAttributes.MAX_STRING_LENGTH, ((String) event.get("principalName")).length());
+        assertFalse(event.containsKey("peerHostName"));
+        assertEquals(384, event.get("keySize"));
+    }
+
+    private static PublicKey encodedKey(final String algorithm, final int curve) {
+        return new PublicKey() {
+            @Override
+            public String getAlgorithm() {
+                return algorithm;
+            }
+
+            @Override
+            public String getFormat() {
+                return "X.509";
+            }
+
+            @Override
+            public byte[] getEncoded() {
+                byte[] spki = new byte[44];
+                byte[] prefix = { 0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, (byte) curve, 0x03, 0x21, 0x00 };
+                System.arraycopy(prefix, 0, spki, 0, prefix.length);
+                return spki;
+            }
+        };
+    }
+}
