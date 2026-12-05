@@ -502,6 +502,13 @@ common: &default_settings
     com.newrelic.instrumentation.jdbc-resultset:
       enabled: false
 
+    # This instrumentation reports SSLConnectionDetails and SSLPeerCertificate events for
+    # outbound TLS connections whose server certificate chain passes validation.
+    # Events are not recorded in high security mode or when custom_insights_events is disabled.
+    # Can also be set with the NEW_RELIC_CLASS_TRANSFORMER_TLS_INSTRUMENTATION_ENABLED environment variable.
+    tls_instrumentation:
+      enabled: false
+
     # Classes loaded by classloaders in this list will not be instrumented.
     # This is a useful optimization for runtimes which use classloaders to
     # load dynamic classes which the agent would not instrument.
