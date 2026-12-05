@@ -1,0 +1,320 @@
+/*
+ *
+ *  * Copyright 2026 New Relic Corporation. All rights reserved.
+ *  * SPDX-License-Identifier: Apache-2.0
+ *
+ */
+
+package com.nr.agent.instrumentation.tls;
+
+import com.newrelic.agent.bridge.AgentBridge;
+import com.newrelic.api.agent.Config;
+import com.newrelic.api.agent.Insights;
+
+import javax.net.ssl.ExtendedSSLSession;
+import javax.net.ssl.SNIHostName;
+import javax.net.ssl.SNIServerName;
+import javax.net.ssl.SSLEngine;
+import javax.net.ssl.SSLSession;
+import javax.net.ssl.SSLSocket;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.net.SocketAddress;
+import java.security.MessageDigest;
+import java.security.PublicKey;
+import java.security.cert.X509Certificate;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.logging.Level;
+
+/**
+ * Records {@code SSLConnectionDetails} and {@code SSLPeerCertificate} custom events for server certificate chains that
+ * pass trust validation. Each distinct connection is recorded at most once per hour, and each event type is capped per
+ * hour because these events count against the application's custom event limits. Buffered events are handed to the
+ * custom event API every few seconds, off the handshake path. Connections made by the agent itself are not recorded.
+ * <p>
+ * Public because it is called from woven JDK classes in other packages.
+ */
+public final class TlsEvents {
+
+    static final String CONNECTION_EVENT = "SSLConnectionDetails";
+    static final String CERTIFICATE_EVENT = "SSLPeerCertificate";
+    static final int MAX_NEW_EVENTS_PER_HOUR = 100;
+    static final int MAX_TRACKED_CONNECTIONS = 1000;
+    static final long DEDUP_WINDOW_MILLIS = TimeUnit.HOURS.toMillis(1);
+    static final int FLUSH_SECONDS = 5;
+    private static final String AGENT_DEPENDENCY_PACKAGE = "com.newrelic.agent.deps.";
+
+    static final AtomicReference<Window> window = new AtomicReference<>(new Window(System.currentTimeMillis()));
+    private static final ConcurrentLinkedQueue<Map<String, Object>> pendingConnections = new ConcurrentLinkedQueue<>();
+    private static final ConcurrentLinkedQueue<Map<String, Object>> pendingCertificates = new ConcurrentLinkedQueue<>();
+    private static final AtomicBoolean flushScheduled = new AtomicBoolean();
+    private static final AtomicBoolean errorLogged = new AtomicBoolean();
+
+    private TlsEvents() {
+    }
+
+    /**
+     * The connections and events accepted during one dedup window. A new window replaces the old one in a single step.
+     */
+    static final class Window {
+        final long startMillis;
+        final Set<String> appConnections = Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
+        final AtomicInteger connectionEvents = new AtomicInteger();
+        final AtomicInteger certificateEvents = new AtomicInteger();
+
+        Window(long startMillis) {
+            this.startMillis = startMillis;
+        }
+
+        boolean isFull() {
+            return connectionEvents.get() >= MAX_NEW_EVENTS_PER_HOUR && certificateEvents.get() >= MAX_NEW_EVENTS_PER_HOUR;
+        }
+
+        static boolean tryAccept(AtomicInteger counter) {
+            if (counter.incrementAndGet() > MAX_NEW_EVENTS_PER_HOUR) {
+                counter.decrementAndGet();
+                return false;
+            }
+            return true;
+        }
+    }
+
+    public static void recordTrustedServer(Socket socket, X509Certificate[] chain) {
+        try {
+            Window current = currentWindow();
+            if (!hasLeaf(chain) || !recordingAllowed(current)) {
+                return;
+            }
+            SSLSession session = socket instanceof SSLSocket ? ((SSLSocket) socket).getHandshakeSession() : null;
+            String host = requestedServerName(session);
+            if (host == null && session != null) {
+                host = session.getPeerHost();
+            }
+            int port = session == null ? -1 : session.getPeerPort();
+            if (host == null && socket != null) {
+                SocketAddress address = socket.getRemoteSocketAddress();
+                host = address instanceof InetSocketAddress ? ((InetSocketAddress) address).getHostString() : null;
+            }
+            if (port <= 0 && socket != null) {
+                port = socket.getPort();
+            }
+            record(current, host, port, session, chain);
+        } catch (Throwable t) {
+            logOnce(t);
+        }
+    }
+
+    public static void recordTrustedServer(SSLEngine engine, X509Certificate[] chain) {
+        try {
+            Window current = currentWindow();
+            if (!hasLeaf(chain) || !recordingAllowed(current)) {
+                return;
+            }
+            if (engine == null) {
+                record(current, null, -1, null, chain);
+            } else {
+                SSLSession session = engine.getHandshakeSession();
+                String host = requestedServerName(session);
+                record(current, host == null ? engine.getPeerHost() : host, engine.getPeerPort(), session, chain);
+            }
+        } catch (Throwable t) {
+            logOnce(t);
+        }
+    }
+
+    /**
+     * Hands the buffered events to the custom event API.
+     */
+    public static void flush() {
+        try {
+            List<Map<String, Object>> connectionEvents = drain(pendingConnections);
+            List<Map<String, Object>> certificateEvents = drain(pendingCertificates);
+            if (connectionEvents.isEmpty() && certificateEvents.isEmpty()) {
+                return;
+            }
+
+            Map<String, String> linkingMetadata = AgentBridge.getAgent().getLinkingMetadata();
+            String entityGuid = linkingMetadata == null ? null : emptyToNull(linkingMetadata.get("entity.guid"));
+            String hostname = linkingMetadata == null ? null : emptyToNull(linkingMetadata.get("hostname"));
+            long now = System.currentTimeMillis();
+            Insights insights = AgentBridge.getAgent().getInsights();
+
+            for (Map<String, Object> event : connectionEvents) {
+                CertificateAttributes.putIfPresent(event, "entityGuid", entityGuid);
+                CertificateAttributes.putIfPresent(event, "host", hostname);
+                insights.recordCustomEvent(CONNECTION_EVENT, event);
+            }
+            for (Map<String, Object> event : certificateEvents) {
+                CertificateAttributes.putIfPresent(event, "entityGuid", entityGuid);
+                Object expires = event.get("expiresEpochMillis");
+                if (expires instanceof Long) {
+                    event.put("expirationInMillis", (Long) expires - now);
+                }
+                insights.recordCustomEvent(CERTIFICATE_EVENT, event);
+            }
+        } catch (Throwable t) {
+            logOnce(t);
+        }
+    }
+
+    private static void record(Window current, String host, int port, SSLSession session, X509Certificate[] chain) throws Exception {
+        String protocol = session == null ? null : session.getProtocol();
+        String cipherSuite = session == null ? null : session.getCipherSuite();
+        String key = host + '|' + port + '|' + protocol + '|' + cipherSuite + '|' + sha256(chain[0].getEncoded());
+        if (current.appConnections.contains(key) || isAgentConnection()) {
+            return;
+        }
+        if (current.appConnections.size() >= MAX_TRACKED_CONNECTIONS || !current.appConnections.add(key)) {
+            return;
+        }
+
+        Integer peerPort = port > 0 ? port : null;
+        Map<String, Object> connection = new HashMap<>();
+        CertificateAttributes.putIfPresent(connection, "peerHostName", host);
+        CertificateAttributes.putIfPresent(connection, "peerPort", peerPort);
+        CertificateAttributes.putIfPresent(connection, "protocolVersion", protocol);
+        CertificateAttributes.putIfPresent(connection, "cipherSuite", cipherSuite);
+        CertificateAttributes.putIfPresent(connection, "principalName", CertificateAttributes.name(chain[0].getSubjectX500Principal()));
+        connection.put("language", "java");
+        if (Window.tryAccept(current.connectionEvents)) {
+            pendingConnections.add(connection);
+        }
+
+        for (int sequence = 0; sequence < chain.length; sequence++) {
+            if (chain[sequence] != null && Window.tryAccept(current.certificateEvents)) {
+                pendingCertificates.add(certificateEvent(host, peerPort, sequence, chain[sequence]));
+            }
+        }
+        scheduleFlush();
+    }
+
+    private static Map<String, Object> certificateEvent(String host, Integer peerPort, int sequence, X509Certificate certificate) {
+        PublicKey key = certificate.getPublicKey();
+        Map<String, Object> event = new HashMap<>();
+        CertificateAttributes.putIfPresent(event, "peerHostName", host);
+        CertificateAttributes.putIfPresent(event, "peerPort", peerPort);
+        event.put("sequence", sequence);
+        CertificateAttributes.putIfPresent(event, "principalName", CertificateAttributes.name(certificate.getSubjectX500Principal()));
+        CertificateAttributes.putIfPresent(event, "issuerName", CertificateAttributes.name(certificate.getIssuerX500Principal()));
+        CertificateAttributes.putIfPresent(event, "serialNumber", CertificateAttributes.serialNumber(certificate));
+        event.put("expiresEpochMillis", certificate.getNotAfter().getTime());
+        CertificateAttributes.putIfPresent(event, "keyAlgorithm", CertificateAttributes.keyAlgorithm(key));
+        CertificateAttributes.putIfPresent(event, "keySize", CertificateAttributes.keySize(key));
+        CertificateAttributes.putIfPresent(event, "signatureAlgorithm", CertificateAttributes.signatureAlgorithm(certificate));
+        event.put("language", "java");
+        return event;
+    }
+
+    static Window currentWindow() {
+        Window current = window.get();
+        long now = System.currentTimeMillis();
+        if (now - current.startMillis < DEDUP_WINDOW_MILLIS) {
+            return current;
+        }
+        Window fresh = new Window(now);
+        return window.compareAndSet(current, fresh) ? fresh : window.get();
+    }
+
+    // The agent's collector, preconnect redirect and trace observer connections all run through its shaded HTTP and gRPC
+    // clients. Their keys are never added to the dedup set, so the same server reached by the application is still
+    // recorded. The stack is walked for each handshake that is not already deduplicated.
+    private static boolean isAgentConnection() {
+        for (StackTraceElement frame : new Throwable().getStackTrace()) {
+            if (frame.getClassName().startsWith(AGENT_DEPENDENCY_PACKAGE)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasLeaf(X509Certificate[] chain) {
+        return chain != null && chain.length > 0 && chain[0] != null;
+    }
+
+    private static String requestedServerName(SSLSession session) {
+        if (!(session instanceof ExtendedSSLSession)) {
+            return null;
+        }
+        try {
+            for (SNIServerName name : ((ExtendedSSLSession) session).getRequestedServerNames()) {
+                if (name instanceof SNIHostName) {
+                    return ((SNIHostName) name).getAsciiName();
+                }
+            }
+        } catch (UnsupportedOperationException ignored) {
+            // Some providers do not report requested server names; the peer host is used instead.
+        }
+        return null;
+    }
+
+    private static String sha256(byte[] encoded) throws Exception {
+        byte[] digest = MessageDigest.getInstance("SHA-256").digest(encoded);
+        StringBuilder hex = new StringBuilder(digest.length * 2);
+        for (byte b : digest) {
+            hex.append(Character.forDigit((b >> 4) & 0xf, 16)).append(Character.forDigit(b & 0xf, 16));
+        }
+        return hex.toString();
+    }
+
+    private static List<Map<String, Object>> drain(ConcurrentLinkedQueue<Map<String, Object>> queue) {
+        List<Map<String, Object>> drained = new ArrayList<>();
+        Map<String, Object> event;
+        while ((event = queue.poll()) != null) {
+            drained.add(event);
+        }
+        return drained;
+    }
+
+    private static boolean recordingAllowed(Window current) {
+        if (current.isFull()) {
+            return false;
+        }
+        Config config = AgentBridge.getAgent().getConfig();
+        return !isTrue(config.getValue("high_security"), false)
+                && isTrue(config.getValue("custom_insights_events.enabled"), true);
+    }
+
+    private static boolean isTrue(Object value, boolean defaultValue) {
+        if (value instanceof Boolean) {
+            return (Boolean) value;
+        }
+        if (value instanceof String) {
+            return Boolean.parseBoolean((String) value);
+        }
+        return defaultValue;
+    }
+
+    private static void scheduleFlush() {
+        if (flushScheduled.compareAndSet(false, true)) {
+            Runnable flush = new Runnable() {
+                @Override
+                public void run() {
+                    flush();
+                }
+            };
+            Runtime.getRuntime().addShutdownHook(new Thread(flush, "New Relic TLS Events Flush"));
+            AgentBridge.privateApi.addSampler(flush, FLUSH_SECONDS, TimeUnit.SECONDS);
+        }
+    }
+
+    private static String emptyToNull(String value) {
+        return value == null || value.isEmpty() ? null : value;
+    }
+
+    private static void logOnce(Throwable t) {
+        if (errorLogged.compareAndSet(false, true)) {
+            AgentBridge.getAgent().getLogger().log(Level.FINE, t, "Unable to record TLS connection details. Further errors will not be logged.");
+        }
+    }
+}
