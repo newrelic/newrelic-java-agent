@@ -28,6 +28,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mockStatic;
 
@@ -209,7 +210,7 @@ public class JdbcHelperTest {
         Agent mockAgent = Mockito.mock(Agent.class, Answers.RETURNS_DEEP_STUBS);
 
         try (MockedStatic<NewRelic> nRMockedStatic = mockStatic(NewRelic.class, Answers.RETURNS_DEEP_STUBS)) {
-            nRMockedStatic.when(() -> NewRelic.getAgent().getConfig().getValue("transaction_tracer.sql_metadata_comments.enabled"))
+            nRMockedStatic.when(() -> NewRelic.getAgent().getConfig().getValue("transaction_tracer.sql_metadata_comments.enabled", false))
                     .thenReturn(Boolean.TRUE);
 
             AgentBridge.agent = mockAgent;
