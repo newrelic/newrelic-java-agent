@@ -9,6 +9,7 @@ package com.nr.agent.instrumentation.tls;
 
 import com.newrelic.agent.introspec.InstrumentationTestConfig;
 import com.newrelic.agent.introspec.InstrumentationTestRunner;
+import org.junit.Assume;
 import org.junit.AfterClass;
 import org.junit.Before;
 import org.junit.BeforeClass;
@@ -211,6 +212,40 @@ public class TlsEventsTest {
         Map<String, Object> connection = TlsTestSupport.flushAndGet(TlsEvents.CONNECTION_EVENT).get(0);
         assertFalse(connection.containsKey("peerHostName"));
         assertFalse(connection.containsKey("peerPort"));
+    }
+
+    @Test
+    public void offeredGroupsFromSystemProperty() throws Exception {
+        // JDK 20+ reports the group list from the socket's parameters, so the property is not the source there.
+        Assume.assumeFalse(TlsTestSupport.hasMethod("getNamedGroups"));
+        String previous = System.getProperty(OfferedGroups.NAMED_GROUPS_PROPERTY);
+        System.setProperty(OfferedGroups.NAMED_GROUPS_PROPERTY, "x25519,secp384r1");
+        try {
+            TlsTestSupport.handshake(rsaServer.port(), "TLSv1.3", new TlsTestSupport.ChainTrustManager(rsaRoot.certificate));
+        } finally {
+            if (previous == null) {
+                System.clearProperty(OfferedGroups.NAMED_GROUPS_PROPERTY);
+            } else {
+                System.setProperty(OfferedGroups.NAMED_GROUPS_PROPERTY, previous);
+            }
+        }
+
+        Map<String, Object> connection = TlsTestSupport.flushAndGet(TlsEvents.CONNECTION_EVENT).get(0);
+        assertEquals("x25519,secp384r1", connection.get("offeredGroups"));
+        assertEquals("system_property", connection.get("offeredGroupsSource"));
+        assertEquals(false, connection.get("pqcHybridOffered"));
+    }
+
+    @Test
+    public void offeredGroupsFromSocketParameters() throws Exception {
+        Assume.assumeTrue(TlsTestSupport.hasMethod("setNamedGroups", String[].class));
+        TlsTestSupport.ChainTrustManager trustManager = new TlsTestSupport.ChainTrustManager(rsaRoot.certificate);
+        TlsTestSupport.handshake(rsaServer.port(), "TLSv1.3", trustManager, null, new String[] { "x25519", "secp384r1" });
+
+        Map<String, Object> connection = TlsTestSupport.flushAndGet(TlsEvents.CONNECTION_EVENT).get(0);
+        assertEquals("x25519,secp384r1", connection.get("offeredGroups"));
+        assertEquals("parameters", connection.get("offeredGroupsSource"));
+        assertEquals(false, connection.get("pqcHybridOffered"));
     }
 
     @Test

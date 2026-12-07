@@ -15,6 +15,7 @@ import javax.net.ssl.ExtendedSSLSession;
 import javax.net.ssl.SNIHostName;
 import javax.net.ssl.SNIServerName;
 import javax.net.ssl.SSLEngine;
+import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSession;
 import javax.net.ssl.SSLSocket;
 import java.net.InetSocketAddress;
@@ -109,7 +110,7 @@ public final class TlsEvents {
             if (port <= 0 && socket != null) {
                 port = socket.getPort();
             }
-            record(current, host, port, session, chain);
+            record(current, host, port, session, chain, socket, null);
         } catch (Throwable t) {
             logOnce(t);
         }
@@ -122,11 +123,12 @@ public final class TlsEvents {
                 return;
             }
             if (engine == null) {
-                record(current, null, -1, null, chain);
+                record(current, null, -1, null, chain, null, null);
             } else {
                 SSLSession session = engine.getHandshakeSession();
                 String host = requestedServerName(session);
-                record(current, host == null ? engine.getPeerHost() : host, engine.getPeerPort(), session, chain);
+                String peerHost = host == null ? engine.getPeerHost() : host;
+                record(current, peerHost, engine.getPeerPort(), session, chain, null, engine);
             }
         } catch (Throwable t) {
             logOnce(t);
@@ -168,7 +170,8 @@ public final class TlsEvents {
         }
     }
 
-    private static void record(Window current, String host, int port, SSLSession session, X509Certificate[] chain) throws Exception {
+    private static void record(Window current, String host, int port, SSLSession session, X509Certificate[] chain,
+                               Socket socket, SSLEngine engine) throws Exception {
         String protocol = session == null ? null : session.getProtocol();
         String cipherSuite = session == null ? null : session.getCipherSuite();
         String key = host + '|' + port + '|' + protocol + '|' + cipherSuite + '|' + sha256(chain[0].getEncoded());
@@ -186,6 +189,11 @@ public final class TlsEvents {
         CertificateAttributes.putIfPresent(connection, "protocolVersion", protocol);
         CertificateAttributes.putIfPresent(connection, "cipherSuite", cipherSuite);
         CertificateAttributes.putIfPresent(connection, "principalName", CertificateAttributes.name(chain[0].getSubjectX500Principal()));
+        try {
+            OfferedGroups.putAttributes(connection, parametersOf(socket, engine));
+        } catch (Throwable t) {
+            logOnce(t);
+        }
         connection.put("language", "java");
         if (Window.tryAccept(current.connectionEvents)) {
             pendingConnections.add(connection);
@@ -197,6 +205,13 @@ public final class TlsEvents {
             }
         }
         scheduleFlush();
+    }
+
+    private static SSLParameters parametersOf(Socket socket, SSLEngine engine) {
+        if (socket instanceof SSLSocket) {
+            return ((SSLSocket) socket).getSSLParameters();
+        }
+        return engine == null ? null : engine.getSSLParameters();
     }
 
     private static Map<String, Object> certificateEvent(String host, Integer peerPort, int sequence, X509Certificate certificate) {

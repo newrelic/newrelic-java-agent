@@ -23,6 +23,7 @@ import javax.net.ssl.TrustManagerFactory;
 import javax.net.ssl.X509ExtendedTrustManager;
 import java.io.Closeable;
 import java.io.IOException;
+import java.lang.reflect.Method;
 import java.net.Socket;
 import java.security.KeyStore;
 import java.security.cert.CertificateException;
@@ -65,6 +66,11 @@ final class TlsTestSupport {
     }
 
     static void handshake(int port, String protocol, TrustManager trustManager, String serverName) throws Exception {
+        handshake(port, protocol, trustManager, serverName, null);
+    }
+
+    static void handshake(int port, String protocol, TrustManager trustManager, String serverName, String[] namedGroups)
+            throws Exception {
         SSLContext context = SSLContext.getInstance("TLS");
         context.init(null, new TrustManager[] { trustManager }, null);
         try (SSLSocket socket = (SSLSocket) context.getSocketFactory().createSocket("localhost", port)) {
@@ -73,9 +79,27 @@ final class TlsTestSupport {
             if (serverName != null) {
                 parameters.setServerNames(Collections.<SNIServerName>singletonList(new SNIHostName(serverName)));
             }
+            if (namedGroups != null) {
+                setNamedGroups(parameters, namedGroups);
+            }
             socket.setSSLParameters(parameters);
             socket.startHandshake();
         }
+    }
+
+    // setNamedGroups is absent before JDK 20, and the test sources compile for Java 8.
+    static boolean hasMethod(String name, Class<?>... parameterTypes) {
+        try {
+            SSLParameters.class.getMethod(name, parameterTypes);
+            return true;
+        } catch (NoSuchMethodException absent) {
+            return false;
+        }
+    }
+
+    private static void setNamedGroups(SSLParameters parameters, String[] namedGroups) throws Exception {
+        Method setter = SSLParameters.class.getMethod("setNamedGroups", String[].class);
+        setter.invoke(parameters, new Object[] { namedGroups });
     }
 
     static SSLEngine engine(String host, int port) throws Exception {
