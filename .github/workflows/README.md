@@ -272,6 +272,7 @@ The alerts use the Slack webhooks in the `release-integrity-alerts` environment:
 - **mode** - `quick-audit` (the latest release, cheap checks) or `full-audit` (the latest and the 5 previous releases, every artifact downloaded and hashed).
 - **release_tag** - Check only this release, e.g. `v9.6.0`. Optional.
 - **notify** - Post alerts to Slack. Off by default, so a manual run can be used for testing.
+- **force_test_alerts** - Testing only. Adds one fake team alert and one fake bots alert, to try the Slack workflows and the failing run. Combine with **notify**. The run ends red.
 
 #### Triggers
 

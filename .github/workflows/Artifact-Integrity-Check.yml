@@ -41,6 +41,10 @@ on:
         description: 'Post alerts to Slack. Off by default so a manual run can be used for testing.'
         type: boolean
         default: false
+      force_test_alerts:
+        description: 'Testing only: add one fake team alert and one fake bots alert, to try Slack and the failing run. The run ends red.'
+        type: boolean
+        default: false
 
 env:
   QUICK_AUDIT_SCHEDULE: '*/15 * * * *'
@@ -245,6 +249,13 @@ jobs:
           else
             echo "No releases were checked." >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      - name: Add the test alerts
+        if: github.event_name == 'workflow_dispatch' && inputs.force_test_alerts
+        run: |
+          printf 'team\tMISMATCH\ttest\ts3\ttest/not-a-real-file\tThis is a test alert forced by the force_test_alerts input. Nothing is wrong\n' > alerts/test.tsv
+          printf 'bots\tANOMALY\ttest\tcdn\ttest/not-a-real-file\tThis is a test alert forced by the force_test_alerts input. Nothing is wrong\n' >> alerts/test.tsv
+          echo "Test alerts were added (force_test_alerts), so the run is expected to end red." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Post alerts to Slack
         if: github.event_name == 'schedule' || inputs.notify
