@@ -23,6 +23,7 @@ import org.junit.Test;
 import org.mockito.Mockito;
 
 import java.util.HashMap;
+import java.util.Map;
 
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -123,6 +124,100 @@ public class UtilizationServiceTest {
         } finally {
             SystemPropertyFactory.setSystemPropertyProvider(originalProvider);
         }
+    }
+
+    // ECS awsvpc: mountinfo points at the task's pause container, the metadata DockerId is the app container.
+    private static final String PAUSE_ID = "34e406d3c206e1469c51a98c8fbe9cf487dad404898902abfba28d3514b48709";
+    private static final String APP_ID = "47c6f6bfab5fa88961154e82121c2ce8a5efb5a76e28cde00feff3355164bb99";
+    private static final String FARGATE_ID = "1e1698469422439ea356071e581e8545-2769485393";
+
+    @Test
+    public void awsvpcUsesEcsMetadataIdAsDockerId() {
+        UtilizationService service = serviceWithIds(true, true, PAUSE_ID, APP_ID);
+        Assert.assertEquals(APP_ID, vendorValue(service, "docker", "id"));
+        Assert.assertEquals(APP_ID, vendorValue(service, "ecs", "ecsDockerId"));
+    }
+
+    @Test
+    public void equalCgroupAndEcsIdsAreUnchanged() {
+        UtilizationService service = serviceWithIds(true, true, APP_ID, APP_ID);
+        Assert.assertEquals(APP_ID, vendorValue(service, "docker", "id"));
+        Assert.assertEquals(APP_ID, vendorValue(service, "ecs", "ecsDockerId"));
+    }
+
+    @Test
+    public void fargateIdDoesNotReplaceCgroupId() {
+        UtilizationService service = serviceWithIds(true, true, PAUSE_ID, FARGATE_ID);
+        Assert.assertEquals(PAUSE_ID, vendorValue(service, "docker", "id"));
+        Assert.assertEquals(FARGATE_ID, vendorValue(service, "ecs", "ecsDockerId"));
+    }
+
+    @Test
+    public void fargateIdWithoutCgroupIdSendsNoDockerId() {
+        UtilizationService service = serviceWithIds(true, true, null, FARGATE_ID);
+        Assert.assertNull(vendorValue(service, "docker", "id"));
+        Assert.assertEquals(FARGATE_ID, vendorValue(service, "ecs", "ecsDockerId"));
+    }
+
+    @Test
+    public void missingEcsIdKeepsCgroupId() {
+        UtilizationService service = serviceWithIds(true, true, PAUSE_ID, null);
+        Assert.assertEquals(PAUSE_ID, vendorValue(service, "docker", "id"));
+        Assert.assertNull(vendorValue(service, "ecs", "ecsDockerId"));
+    }
+
+    @Test
+    public void missingCgroupIdSendsNoDockerIdEvenWithEcsId() {
+        UtilizationService service = serviceWithIds(true, true, null, APP_ID);
+        Assert.assertNull(vendorValue(service, "docker", "id"));
+        Assert.assertEquals(APP_ID, vendorValue(service, "ecs", "ecsDockerId"));
+    }
+
+    @Test
+    public void detectDockerDisabledSendsNoDockerIdEvenWithEcsId() {
+        UtilizationService service = serviceWithIds(false, true, PAUSE_ID, APP_ID);
+        Assert.assertNull(vendorValue(service, "docker", "id"));
+        Assert.assertEquals(APP_ID, vendorValue(service, "ecs", "ecsDockerId"));
+    }
+
+    @Test
+    public void detectAwsDisabledKeepsCgroupId() {
+        UtilizationService service = serviceWithIds(true, false, PAUSE_ID, APP_ID);
+        Assert.assertEquals(PAUSE_ID, vendorValue(service, "docker", "id"));
+        Assert.assertNull(vendorValue(service, "ecs", "ecsDockerId"));
+    }
+
+    @Test
+    public void ecsIdThatIsNotLowercase64HexKeepsCgroupId() {
+        String[] notDockerIds = { APP_ID.toUpperCase(), APP_ID.substring(1), APP_ID + "0", "" };
+        for (String ecsId : notDockerIds) {
+            UtilizationService service = serviceWithIds(true, true, PAUSE_ID, ecsId);
+            Assert.assertEquals(ecsId, PAUSE_ID, vendorValue(service, "docker", "id"));
+        }
+    }
+
+    private UtilizationService serviceWithIds(boolean detectDocker, boolean detectAws, final String cgroupId, final String ecsId) {
+        when(config.getValue(UtilizationService.DETECT_DOCKER_KEY, true)).thenReturn(detectDocker);
+        when(config.getValue(UtilizationService.DETECT_AWS_KEY, true)).thenReturn(detectAws);
+        // The ids are read in the constructor, so they have to be overridden rather than stubbed on a spy.
+        return new UtilizationService() {
+            @Override
+            String getDockerContainerId() {
+                return cgroupId;
+            }
+
+            @Override
+            String getEcsFargateDockerContainerId() {
+                return ecsId;
+            }
+        };
+    }
+
+    @SuppressWarnings("unchecked")
+    private static String vendorValue(UtilizationService service, String vendor, String key) {
+        Map<String, Object> vendors = (Map<String, Object>) service.utilizationData.map().get("vendors");
+        Map<String, String> values = vendors == null ? null : (Map<String, String>) vendors.get(vendor);
+        return values == null ? null : values.get(key);
     }
 
 }
