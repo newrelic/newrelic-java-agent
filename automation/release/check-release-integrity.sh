@@ -1,7 +1,8 @@
 #!/bin/bash
 #
 # Checks the published artifacts of one release against the Sigstore-signed SHA256SUMS on its GitHub release, to detect
-# tampering after publication. Covers the main agent jar and zip on the S3 download site and on Maven Central.
+# tampering after publication. Covers the artifacts named in release-integrity.conf on Maven Central and, if configured,
+# on an S3 download site and its CDN.
 #
 # Usage: check-release-integrity.sh [--full] <release-tag> <work-dir>
 #   release-tag  the release tag, e.g. vX.X.X
@@ -9,13 +10,13 @@
 #   --full       also download and hash everything (slow, about 1 GB of downloads). Without it only the cheap checks
 #                run: the baseline, the S3 timing check and the Maven bundle digest check.
 #
-# The full check downloads the jar and zip from Maven Central and verifies them with verify-release-artifacts.sh (hash,
+# The full check downloads the Maven files from Maven Central and verifies them with verify-release-artifacts.sh (hash,
 # Sigstore bundle, PGP signature, provenance attestation). It then downloads every object in the S3 versioned folder,
-# and in current/ if this is the highest version in the bucket, from both the bucket and the CDN, and compares each
-# with the signed SHA256SUMS. newrelic.yml is compared with the entry in the verified zip.
+# and in the current folder if this is the highest version in the bucket, from both the bucket and the CDN, and compares
+# each with the signed SHA256SUMS. Files that are only signed inside a zip are compared with the entry in the verified zip.
 #
 # The download site's index.html pages aren't in the signed SHA256SUMS and are skipped by the checks above. Instead, both
-# tiers fetch the index page of the versioned folder and of current/ from the bucket and the CDN (a page that isn't
+# tiers fetch the index page of the versioned folder and of the current folder from the bucket and the CDN (a page that isn't
 # published yet is ignored) and record a MISMATCH if a link leads anywhere but the agent folders of the download site,
 # or the page loads or runs anything (script, iframe, form, event handler, meta refresh).
 #
@@ -42,31 +43,45 @@
 # Requires: bash, curl, jq, openssl, sigstore (pipx install sigstore), gh (authenticated), and for --full also
 # unzip, gpg and sha256sum or shasum
 #
-# Environment overrides:
-#   GITHUB_REPOSITORY      repository the release belongs to (defaults to newrelic/newrelic-java-agent)
-#   FIRST_SIGNED_VERSION   first release that has a signed SHA256SUMS (defaults to 9.6.0)
-#   EXPECTED_ENVIRONMENT   GitHub environment the release workflow must have run in (defaults to maven-prod-publishing-gated)
+# Project settings (artifact names, Maven coordinates, S3 layout, signing workflow) are read from release-integrity.conf
+# next to this script, or from the file named by INTEGRITY_CONFIG. See that file for the settings it holds; the scalar
+# ones can be overridden from the environment. Also:
+#   GITHUB_REPOSITORY      repository the release belongs to (defaults to the repository of the current directory)
 #   TIMING_WINDOW_SECONDS  how long after a folder's SHA256SUMS an S3 object may be modified (defaults to 600)
-#   S3_BASE_URL            bucket endpoint (defaults to https://nr-downloads-main.s3.amazonaws.com)
-#   S3_AGENT_PREFIX        key prefix of the agent folders (defaults to newrelic/java-agent/newrelic-agent)
-#   CDN_BASE_URL           the CDN in front of the bucket (defaults to https://download.newrelic.com)
 #   CDN_STALE_SECONDS      how long after a release was copied the CDN may serve an older file (defaults to 18000,
 #                          the 4 hour edge cache plus an hour). A CDN difference inside this period is an ANOMALY, not
 #                          a MISMATCH
-#   MAVEN_BASE_URL         defaults to https://repo1.maven.org/maven2/com/newrelic/agent/java
-#   SIGNER_IDENTITY        expected Sigstore certificate identity (defaults to publish_release.yml at the release tag)
+#   SIGNER_IDENTITY        expected Sigstore certificate identity (defaults to RELEASE_WORKFLOW_FILE at the release tag)
 
 SIGNER_OIDC_ISSUER=https://token.actions.githubusercontent.com
-REPOSITORY=${GITHUB_REPOSITORY:-newrelic/newrelic-java-agent}
-FIRST_SIGNED_VERSION=${FIRST_SIGNED_VERSION:-9.6.0}
-EXPECTED_ENVIRONMENT=${EXPECTED_ENVIRONMENT:-maven-prod-publishing-gated}
 TIMING_WINDOW_SECONDS=${TIMING_WINDOW_SECONDS:-600}
-S3_BASE_URL=${S3_BASE_URL:-https://nr-downloads-main.s3.amazonaws.com}
-S3_AGENT_PREFIX=${S3_AGENT_PREFIX:-newrelic/java-agent/newrelic-agent}
-MAVEN_BASE_URL=${MAVEN_BASE_URL:-https://repo1.maven.org/maven2/com/newrelic/agent/java}
-CDN_BASE_URL=${CDN_BASE_URL:-https://download.newrelic.com}
 CDN_STALE_SECONDS=${CDN_STALE_SECONDS:-18000}
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
+CONFIG_FILE=${INTEGRITY_CONFIG:-${SCRIPT_DIR}/release-integrity.conf}
+if [ ! -r "${CONFIG_FILE}" ]; then
+  echo "Can't read the settings file ${CONFIG_FILE}. Create it from release-integrity.conf, or set INTEGRITY_CONFIG to its path."
+  exit 1
+fi
+. "${CONFIG_FILE}"
+for SETTING in FIRST_SIGNED_VERSION RELEASE_WORKFLOW_FILE EXPECTED_ENVIRONMENT MAVEN_BASE_URL; do
+  if [ -z "${!SETTING}" ]; then
+    echo "${SETTING} is empty in ${CONFIG_FILE}. Set it there."
+    exit 1
+  fi
+done
+if [ ${#MAVEN_FILES[@]} -eq 0 ]; then
+  echo "MAVEN_FILES is empty in ${CONFIG_FILE}. List the files published to Maven Central there."
+  exit 1
+fi
+if [ -n "${S3_BASE_URL}" ] && { [ -z "${S3_AGENT_PREFIX}" ] || [ ${#S3_REQUIRED_VERSIONED[@]} -eq 0 ]; }; then
+  echo "S3_BASE_URL is set in ${CONFIG_FILE}, so S3_AGENT_PREFIX and S3_REQUIRED_VERSIONED must be set too."
+  exit 1
+fi
+REPOSITORY=${GITHUB_REPOSITORY:-$(gh repo view --json nameWithOwner --jq .nameWithOwner 2> /dev/null)}
+if [ -z "${REPOSITORY}" ]; then
+  echo "Can't tell which repository to check. Set GITHUB_REPOSITORY (owner/name) or run this from a clone of it."
+  exit 1
+fi
 
 FULL=false
 if [ "$1" = "--full" ]; then
@@ -83,17 +98,31 @@ if test $# -ne 2
 RELEASE_TAG=$1
 WORK_DIR=$2
 VERSION=${RELEASE_TAG#v}
-SIGNER_IDENTITY=${SIGNER_IDENTITY:-https://github.com/${REPOSITORY}/.github/workflows/publish_release.yml@refs/tags/${RELEASE_TAG}}
+SIGNER_IDENTITY=${SIGNER_IDENTITY:-https://github.com/${REPOSITORY}/.github/workflows/${RELEASE_WORKFLOW_FILE}@refs/tags/${RELEASE_TAG}}
 # verify-release-artifacts.sh reads these from the environment
-export SIGNER_IDENTITY GITHUB_REPOSITORY=${REPOSITORY}
+export SIGNER_IDENTITY MAVEN_BASE_URL GITHUB_REPOSITORY=${REPOSITORY}
 SUMS_DIR=${WORK_DIR}/sums
 SUMS=${SUMS_DIR}/SHA256SUMS
 RESULTS=${WORK_DIR}/results.tsv
 TAB=$'\t'
 
-# The artifacts checked on every channel, by file name.
-AGENT_JAR=newrelic-agent-${VERSION}.jar
-AGENT_ZIP=newrelic-java-${VERSION}.zip
+# Prints a setting from the settings file with the release version filled in.
+expand() {
+  echo "${1//@VERSION@/${VERSION}}"
+}
+
+# The artifacts checked on Maven Central: parallel lists of artifactIds and file names.
+MAVEN_ARTIFACT_IDS=()
+MAVEN_FILE_NAMES=()
+for ENTRY in "${MAVEN_FILES[@]}"; do
+  MAVEN_ARTIFACT_IDS+=("${ENTRY%%|*}")
+  MAVEN_FILE_NAMES+=("$(expand "${ENTRY#*|}")")
+done
+
+S3_ENABLED=false
+[ -n "${S3_BASE_URL}" ] && S3_ENABLED=true
+VERSIONED_LISTING=
+CURRENT_LISTING=
 
 mkdir -p "${SUMS_DIR}"
 : > "${RESULTS}"
@@ -170,7 +199,7 @@ establish_baseline() {
       record GONE github "${RELEASE_TAG}" "the release no longer exists"
       # Whether it ever reached Maven Central tells a release that vanished before publication from one deleted after.
       local SINCE
-      SINCE=$(retry curl -sI --connect-timeout 30 --max-time 60 "${MAVEN_BASE_URL}/newrelic-agent/${VERSION}/${AGENT_JAR}" | last_modified_epoch)
+      SINCE=$(retry curl -sI --connect-timeout 30 --max-time 60 "${MAVEN_BASE_URL}/${MAVEN_ARTIFACT_IDS[0]}/${VERSION}/${MAVEN_FILE_NAMES[0]}" | last_modified_epoch)
       [ -n "${SINCE}" ] && write_context maven_since "${SINCE}"
     else
       record CHECK_FAILED github "${RELEASE_TAG}" "couldn't read the release: ${RELEASE_JSON}"
@@ -296,16 +325,18 @@ check_late_object() {
     record ANOMALY s3 "${FOLDER}/${NAME}" "${WHAT}. Not hashed: ${FOLDER}/ may hold another release"
     return
   fi
-  [ "${NAME}" = newrelic.yml ] && ensure_yml_hash
+  ensure_extracted_hash "${NAME}"
   EXPECTED=$(expected_for_name "${NAME}")
   if [ -z "${EXPECTED}" ]; then
     record ANOMALY s3 "${FOLDER}/${NAME}" "${WHAT}. Not hashed: the signed list has nothing to compare it with"
     return
   fi
   check_download s3 "${S3_BASE_URL}" "${FOLDER}" "${NAME}" "${EXPECTED}" "${COPIED}" || MATCHES=false
-  check_download cdn "${CDN_BASE_URL}" "${FOLDER}" "${NAME}" "${EXPECTED}" "${COPIED}" || MATCHES=false
+  if [ -n "${CDN_BASE_URL}" ]; then
+    check_download cdn "${CDN_BASE_URL}" "${FOLDER}" "${NAME}" "${EXPECTED}" "${COPIED}" || MATCHES=false
+  fi
   if [ "${MATCHES}" = "true" ]; then
-    record NOTE s3 "${FOLDER}/${NAME}" "${WHAT}, but its content matches the signed SHA256SUMS on the bucket and the CDN"
+    record NOTE s3 "${FOLDER}/${NAME}" "${WHAT}, but its content matches the signed SHA256SUMS${CDN_BASE_URL:+ on the bucket and the CDN}"
   fi
 }
 
@@ -348,13 +379,13 @@ check_s3_timing() {
 
 # The download site's index.html pages are regenerated whenever anything in the folder changes and the signed
 # SHA256SUMS has no entry for them, so they can't be hashed. What matters is where they lead visitors, so check that
-# every link goes to the agent folders of the download site (a path on the same host, or the CDN host) and that the page
+# every link goes to the folders of the download site (a path on the same host, or the CDN host) and that the page
 # loads or runs nothing else. A page that isn't published is skipped.
 # check_index_page <folder>
 check_index_page() {
   local FOLDER=$1 CHANNEL BASE URL STATUS CURL_STATUS VALUE LINKS BAD_COUNT BAD ACTIVE
   local FILE=${WORK_DIR}/index.tmp
-  for CHANNEL in s3 cdn; do
+  for CHANNEL in s3 ${CDN_BASE_URL:+cdn}; do
     if [ "${CHANNEL}" = s3 ]; then BASE=${S3_BASE_URL}; else BASE=${CDN_BASE_URL}; fi
     URL=${BASE}/${S3_AGENT_PREFIX}/${FOLDER}/index.html
     rm -f "${FILE}"
@@ -463,35 +494,81 @@ sha256_of() {
   fi
 }
 
-# Hash of newrelic/newrelic.yml inside the verified zip. Empty until the Maven zip has been verified.
-YML_HASH=
-YML_HASH_TRIED=false
-
-# Sets YML_HASH from the zip on Maven Central, after checking that zip against the signed list. The full tier sets it
-# from the fully verified zip instead.
-ensure_yml_hash() {
-  local ZIP=${WORK_DIR}/yml-source.zip
-  if [ -n "${YML_HASH}" ] || [ "${YML_HASH_TRIED}" = "true" ]; then
-    return 0
-  fi
-  YML_HASH_TRIED=true
-  command -v unzip > /dev/null || return 0
-  retry curl -sf --connect-timeout 30 --max-time 900 -o "${ZIP}" "${MAVEN_BASE_URL}/newrelic-java/${VERSION}/${AGENT_ZIP}" || return 0
-  if [ "$(sha256_of "${ZIP}")" != "$(expected_hash "${AGENT_ZIP}")" ]; then
-    record MISMATCH maven "${AGENT_ZIP}" "the zip downloaded from Maven Central differs from the signed SHA256SUMS"
-  else
-    unzip -p "${ZIP}" newrelic/newrelic.yml > "${WORK_DIR}/newrelic.yml" 2> /dev/null \
-      && YML_HASH=$(sha256_of "${WORK_DIR}/newrelic.yml")
-  fi
-  rm -f "${ZIP}"
+# Hashes of the ARCHIVE_ENTRIES (files signed only as part of a zip), one file per published name in
+# ${WORK_DIR}/extracted. A name has no file until the Maven zip it comes from has been verified.
+extracted_hash() {
+  cat "${WORK_DIR}/extracted/$1" 2> /dev/null
 }
 
-# Downloads the jar and zip from Maven Central and verifies them completely with verify-release-artifacts.sh.
-check_maven_full() {
-  local DIR=${WORK_DIR}/maven LOG=${WORK_DIR}/maven-download.log VERIFY_LOG=${WORK_DIR}/maven-verify.log VERSION_PATTERN=${VERSION//./\\.} STATUS ATTEMPT NAME VERDICT
-  local FAILURE
+# extract_entry_hash <archive entry> <zip path> <record|quiet>
+# Stores the hash of the entry's file inside the zip. Fails if the file can't be read from it.
+extract_entry_hash() {
+  local NAME ZIP_NAME ENTRY_PATH HASH
+  IFS='|' read -r NAME ZIP_NAME ENTRY_PATH <<< "$1"
+  mkdir -p "${WORK_DIR}/extracted"
+  if unzip -p "$2" "${ENTRY_PATH}" > "${WORK_DIR}/extracted/${NAME}.tmp" 2> /dev/null; then
+    HASH=$(sha256_of "${WORK_DIR}/extracted/${NAME}.tmp")
+    rm -f "${WORK_DIR}/extracted/${NAME}.tmp"
+    echo "${HASH}" > "${WORK_DIR}/extracted/${NAME}"
+    return 0
+  fi
+  rm -f "${WORK_DIR}/extracted/${NAME}.tmp"
+  [ "$3" = record ] && record CHECK_FAILED maven "${NAME}" "couldn't read ${ENTRY_PATH} from the verified zip"
+  return 1
+}
 
-  ARTIFACT_NAME_PATTERN="^(newrelic-agent|newrelic-java)-${VERSION_PATTERN}\\.(jar|zip)\$" \
+# Prints the artifactId of a file in MAVEN_FILES.
+maven_artifact_id_of() {
+  local INDEX
+  for INDEX in "${!MAVEN_FILE_NAMES[@]}"; do
+    if [ "${MAVEN_FILE_NAMES[${INDEX}]}" = "$1" ]; then
+      echo "${MAVEN_ARTIFACT_IDS[${INDEX}]}"
+      return
+    fi
+  done
+}
+
+# If $1 is a published name from ARCHIVE_ENTRIES, stores its hash, taken from the zip on Maven Central after checking
+# that zip against the signed list. Tried once per zip. The full tier stores them from the fully verified zip instead.
+ensure_extracted_hash() {
+  local ENTRY NAME ZIP_NAME ENTRY_ZIP ZIP ARTIFACT_ID
+  for ENTRY in "${ARCHIVE_ENTRIES[@]}"; do
+    IFS='|' read -r NAME ZIP_NAME _ <<< "${ENTRY}"
+    [ "${NAME}" = "$1" ] || continue
+    ZIP_NAME=$(expand "${ZIP_NAME}")
+    ZIP=${WORK_DIR}/extracted-source.zip
+    mkdir -p "${WORK_DIR}/extracted"
+    if [ -s "${WORK_DIR}/extracted/${NAME}" ] || [ -e "${WORK_DIR}/extracted/.tried-${ZIP_NAME}" ]; then
+      return 0
+    fi
+    : > "${WORK_DIR}/extracted/.tried-${ZIP_NAME}"
+    command -v unzip > /dev/null || return 0
+    ARTIFACT_ID=$(maven_artifact_id_of "${ZIP_NAME}")
+    [ -n "${ARTIFACT_ID}" ] || return 0
+    retry curl -sf --connect-timeout 30 --max-time 900 -o "${ZIP}" "${MAVEN_BASE_URL}/${ARTIFACT_ID}/${VERSION}/${ZIP_NAME}" || return 0
+    if [ "$(sha256_of "${ZIP}")" != "$(expected_hash "${ZIP_NAME}")" ]; then
+      record MISMATCH maven "${ZIP_NAME}" "the zip downloaded from Maven Central differs from the signed SHA256SUMS"
+    else
+      for ENTRY in "${ARCHIVE_ENTRIES[@]}"; do
+        IFS='|' read -r NAME ENTRY_ZIP _ <<< "${ENTRY}"
+        [ "$(expand "${ENTRY_ZIP}")" = "${ZIP_NAME}" ] && extract_entry_hash "${ENTRY}" "${ZIP}" quiet
+      done
+    fi
+    rm -f "${ZIP}"
+    return 0
+  done
+}
+
+# Downloads the MAVEN_FILES from Maven Central and verifies them completely with verify-release-artifacts.sh.
+check_maven_full() {
+  local DIR=${WORK_DIR}/maven LOG=${WORK_DIR}/maven-download.log VERIFY_LOG=${WORK_DIR}/maven-verify.log STATUS ATTEMPT NAME VERDICT
+  local FAILURE ENTRY ZIP_NAME NAME_PATTERN=
+
+  for NAME in "${MAVEN_FILE_NAMES[@]}"; do
+    NAME_PATTERN="${NAME_PATTERN}${NAME_PATTERN:+|}${NAME//./\\.}"
+  done
+
+  ARTIFACT_NAME_PATTERN="^(${NAME_PATTERN})\$" \
     "${SCRIPT_DIR}/download-central-release.sh" "${RELEASE_TAG}" "${SUMS_DIR}" "${DIR}" > "${LOG}" 2>&1 \
     || { record CHECK_FAILED maven download "couldn't download the artifacts from Maven Central: $(tail -1 "${LOG}")"; return; }
 
@@ -520,18 +597,20 @@ check_maven_full() {
   if [ ${STATUS} -eq 2 ] && ! grep -q '^VERDICT .* FAIL' "${VERIFY_LOG}"; then
     record MISMATCH maven verification "verification failed before any artifact was checked: ${FAILURE}"
   fi
-  # Nothing may go unreported: both artifacts must have received a verdict.
-  for NAME in "${AGENT_JAR}" "${AGENT_ZIP}"; do
+  # Nothing may go unreported: every artifact must have received a verdict.
+  for NAME in "${MAVEN_FILE_NAMES[@]}"; do
     grep -q "^VERDICT ${NAME//./\\.} " "${VERIFY_LOG}" \
       || record CHECK_FAILED maven "${NAME}" "verification gave no verdict for this file (see ${VERIFY_LOG})"
   done
 
-  # newrelic.yml is only served on its own, so the zip it was packed in is its anchor.
-  if grep -q "^VERDICT ${AGENT_ZIP//./\\.} OK" "${VERIFY_LOG}"; then
-    unzip -p "${DIR}/${AGENT_ZIP}" newrelic/newrelic.yml > "${WORK_DIR}/newrelic.yml" 2> /dev/null \
-      && YML_HASH=$(sha256_of "${WORK_DIR}/newrelic.yml")
-    [ -n "${YML_HASH}" ] || record CHECK_FAILED maven newrelic.yml "couldn't read newrelic/newrelic.yml from the verified zip"
-  fi
+  # Files that are only served on their own (not signed by themselves) are anchored by the verified zip they were packed in.
+  for ENTRY in "${ARCHIVE_ENTRIES[@]}"; do
+    IFS='|' read -r _ ZIP_NAME _ <<< "${ENTRY}"
+    ZIP_NAME=$(expand "${ZIP_NAME}")
+    if grep -q "^VERDICT ${ZIP_NAME//./\\.} OK" "${VERIFY_LOG}"; then
+      extract_entry_hash "${ENTRY}" "${DIR}/${ZIP_NAME}" record
+    fi
+  done
 }
 
 # Prints the highest version folder in the bucket that has a GitHub release. The bucket listing isn't trusted on its
@@ -552,11 +631,20 @@ highest_s3_version() {
 
 # Prints the hash the signed baseline gives a file name in the S3 folders, or nothing if the name isn't expected.
 expected_for_name() {
+  local ENTRY
+  for ENTRY in "${S3_FILES[@]}"; do
+    if [ "$(expand "${ENTRY%%=*}")" = "$1" ]; then
+      expected_hash "$(expand "${ENTRY#*=}")"
+      return
+    fi
+  done
+  for ENTRY in "${ARCHIVE_ENTRIES[@]}"; do
+    if [ "${ENTRY%%|*}" = "$1" ]; then
+      extracted_hash "$1"
+      return
+    fi
+  done
   case "$1" in
-    "${AGENT_JAR}"|newrelic-agent.jar|newrelic.jar) expected_hash "${AGENT_JAR}" ;;
-    "${AGENT_ZIP}"|newrelic-java.zip) expected_hash "${AGENT_ZIP}" ;;
-    "newrelic-agent-${VERSION}.pom"|newrelic-agent.pom) expected_hash "newrelic-agent-${VERSION}.pom" ;;
-    newrelic.yml) echo "${YML_HASH}" ;;
     SHA256SUMS) sha256_of "${SUMS}" ;;
     SHA256SUMS.sigstore.json) sha256_of "${SUMS}.sigstore.json" ;;
   esac
@@ -601,7 +689,7 @@ check_download() {
   return 1
 }
 
-# check_s3_content <folder> <listing>: hashes every object in the folder, through the bucket and through the CDN
+# check_s3_content <folder> <listing>: hashes every object in the folder, through the bucket and, if there is one, through the CDN
 check_s3_content() {
   local FOLDER=$1 LISTING=$2 COPIED NAME EXPECTED
   COPIED=$(folder_anchor "${LISTING}")
@@ -609,16 +697,27 @@ check_s3_content() {
     [ -n "${NAME}" ] || continue
     EXPECTED=$(expected_for_name "${NAME}")
     if [ -z "${EXPECTED}" ]; then
-      if [ "${NAME}" = newrelic.yml ]; then
-        record CHECK_FAILED s3 "${FOLDER}/${NAME}" "no verified zip to compare newrelic.yml with"
+      if is_archive_entry "${NAME}"; then
+        record CHECK_FAILED s3 "${FOLDER}/${NAME}" "no verified zip to compare ${NAME} with"
       else
         record ANOMALY s3 "${FOLDER}/${NAME}" "isn't a file this release is expected to publish here"
       fi
       continue
     fi
     check_download s3 "${S3_BASE_URL}" "${FOLDER}" "${NAME}" "${EXPECTED}" "${COPIED}"
-    check_download cdn "${CDN_BASE_URL}" "${FOLDER}" "${NAME}" "${EXPECTED}" "${COPIED}"
+    if [ -n "${CDN_BASE_URL}" ]; then
+      check_download cdn "${CDN_BASE_URL}" "${FOLDER}" "${NAME}" "${EXPECTED}" "${COPIED}"
+    fi
   done <<< "${LISTING}"
+}
+
+# Succeeds if $1 is a published name from ARCHIVE_ENTRIES.
+is_archive_entry() {
+  local ENTRY
+  for ENTRY in "${ARCHIVE_ENTRIES[@]}"; do
+    [ "${ENTRY%%|*}" = "$1" ] && return 0
+  done
+  return 1
 }
 
 full_checks() {
@@ -631,18 +730,21 @@ full_checks() {
 
   check_maven_full
 
+  [ "${S3_ENABLED}" = true ] || return
+
   if [ -n "${VERSIONED_LISTING}" ]; then
     check_s3_content "${VERSION}" "${VERSIONED_LISTING}"
   fi
 
-  # current/ holds the highest version's files. A point release on an older line leaves it alone.
+  # The current folder holds the highest version's files. A point release on an older line leaves it alone.
+  [ -n "${S3_CURRENT_FOLDER}" ] || return
   HIGHEST=$(highest_s3_version)
   if [ -z "${HIGHEST}" ]; then
-    record CHECK_FAILED s3 current "couldn't find the highest released version in the bucket"
+    record CHECK_FAILED s3 "${S3_CURRENT_FOLDER}" "couldn't find the highest released version in the bucket"
   elif [ "${HIGHEST}" != "${VERSION}" ]; then
-    record OK s3 current "not compared: current/ holds ${HIGHEST}, the highest released version in the bucket"
+    record OK s3 "${S3_CURRENT_FOLDER}" "not compared: ${S3_CURRENT_FOLDER}/ holds ${HIGHEST}, the highest released version in the bucket"
   elif [ -n "${CURRENT_LISTING}" ]; then
-    check_s3_content current "${CURRENT_LISTING}"
+    check_s3_content "${S3_CURRENT_FOLDER}" "${CURRENT_LISTING}"
   fi
 }
 
@@ -653,16 +755,26 @@ echo
 
 establish_baseline || finish
 
-check_s3_timing "${VERSION}" "versioned folder" "${AGENT_JAR}" "${AGENT_ZIP}" newrelic.yml SHA256SUMS
-VERSIONED_LISTING=${S3_LISTING}
-check_s3_timing current "current folder" newrelic-agent.jar newrelic.jar newrelic-java.zip newrelic.yml SHA256SUMS
-CURRENT_LISTING=${S3_LISTING}
+if [ "${S3_ENABLED}" = true ]; then
+  REQUIRED_FILES=()
+  for ENTRY in "${S3_REQUIRED_VERSIONED[@]}"; do REQUIRED_FILES+=("$(expand "${ENTRY}")"); done
+  check_s3_timing "${VERSION}" "versioned folder" "${REQUIRED_FILES[@]}"
+  VERSIONED_LISTING=${S3_LISTING}
 
-check_index_page "${VERSION}"
-check_index_page current
+  if [ -n "${S3_CURRENT_FOLDER}" ]; then
+    REQUIRED_FILES=()
+    for ENTRY in "${S3_REQUIRED_CURRENT[@]}"; do REQUIRED_FILES+=("$(expand "${ENTRY}")"); done
+    check_s3_timing "${S3_CURRENT_FOLDER}" "current folder" "${REQUIRED_FILES[@]}"
+    CURRENT_LISTING=${S3_LISTING}
+  fi
 
-check_maven_bundle newrelic-agent "${AGENT_JAR}"
-check_maven_bundle newrelic-java "${AGENT_ZIP}"
+  check_index_page "${VERSION}"
+  [ -n "${S3_CURRENT_FOLDER}" ] && check_index_page "${S3_CURRENT_FOLDER}"
+fi
+
+for INDEX in "${!MAVEN_FILE_NAMES[@]}"; do
+  check_maven_bundle "${MAVEN_ARTIFACT_IDS[${INDEX}]}" "${MAVEN_FILE_NAMES[${INDEX}]}"
+done
 
 if [ "${FULL}" = "true" ]; then
   full_checks

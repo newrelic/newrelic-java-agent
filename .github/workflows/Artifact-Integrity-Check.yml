@@ -12,17 +12,19 @@ run-name: Artifact Integrity Check (${{ inputs.mode || (github.event.schedule ==
 #
 # Mismatches are posted to the team channel and fail the run. Anything else that needs a look goes to the bots channel.
 # See automation/release/check-release-integrity.sh for what is checked and route-integrity-results.sh for when a
-# finding becomes an alert.
+# finding becomes an alert. Everything specific to the project (artifact names, Maven coordinates, S3 layout, tag format,
+# signing workflow) is in automation/release/release-integrity.conf.
 
 permissions:
   contents: read
 
 on:
-  # Keep the two crons in step with QUICK_AUDIT_SCHEDULE and FULL_AUDIT_SCHEDULE below: the schedule that fired selects
-  # the mode.
-  schedule:
-    - cron: '*/15 * * * *'
-    - cron: '17 5,17 * * *'
+  # Schedules are off while the check is tested by hand. To enable them, uncomment the block and keep the two crons in
+  # step with QUICK_AUDIT_SCHEDULE and FULL_AUDIT_SCHEDULE below (and the run-name above): the schedule that fired
+  # selects the mode.
+  # schedule:
+  #   - cron: '*/15 * * * *'
+  #   - cron: '17 5,17 * * *'
   workflow_dispatch:
     inputs:
       mode:
@@ -50,8 +52,6 @@ env:
   FULL_AUDIT_SCHEDULE: '17 5,17 * * *'
   # How many releases before the latest a full-audit also checks
   FULL_AUDIT_PREVIOUS_RELEASES: 5
-  # Releases before this have no signed SHA256SUMS to check against
-  FIRST_SIGNED_VERSION: 9.6.0
 
 # A run of a mode that is still going when the next one of that mode is due finishes first, and one waiting run is kept.
 # Each mode has its own group. A scheduled quick-audit run skips itself while a full-audit is running (see the select job).
@@ -62,8 +62,8 @@ concurrency:
 jobs:
   select:
     name: Select releases
-    # Scheduled runs only make sense here, not in forks
-    if: github.repository == 'newrelic/newrelic-java-agent'
+    # Scheduled runs only make sense in the organization's repository, not in forks
+    if: github.repository_owner == 'newrelic'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -75,6 +75,9 @@ jobs:
       full: ${{ steps.select.outputs.full }}
       tags: ${{ steps.select.outputs.tags }}
     steps:
+      - name: Checkout Self
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # pin@v6
+
       - name: Select the releases to check
         id: select
         env:
@@ -85,6 +88,9 @@ jobs:
           INPUT_TAG: ${{ inputs.release_tag }}
           RUN_ID: ${{ github.run_id }}
         run: |
+          # TAG_PATTERN and FIRST_SIGNED_VERSION
+          . automation/release/release-integrity.conf
+
           if [ "$EVENT_NAME" = schedule ]; then
             case "$SCHEDULE" in
               "$QUICK_AUDIT_SCHEDULE") MODE=quick-audit ;;
@@ -97,7 +103,7 @@ jobs:
 
           # A full-audit checks the latest release too, so a scheduled quick-audit run has nothing to add while one is running
           if [ "$EVENT_NAME" = schedule ] && [ "$MODE" = quick-audit ]; then
-            FULL_AUDITS=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow Artifact-Integrity-Check.yml --limit 20 --json databaseId,displayTitle,status \
+            FULL_AUDITS=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$GITHUB_WORKFLOW" --limit 20 --json databaseId,displayTitle,status \
               | jq --argjson self "$RUN_ID" '[ .[] | select(.databaseId != $self and (.status == "in_progress" or .status == "queued" or .status == "waiting")
                                                        and (.displayTitle | endswith("(full-audit)"))) ] | length')
             if [ "$FULL_AUDITS" -gt 0 ]; then
@@ -108,8 +114,8 @@ jobs:
           fi
 
           if [ -n "$INPUT_TAG" ]; then
-            if ! [[ "$INPUT_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-              echo "::error::release_tag '$INPUT_TAG' isn't a release tag like v9.6.0."
+            if ! [[ "$INPUT_TAG" =~ $TAG_PATTERN ]]; then
+              echo "::error::release_tag '$INPUT_TAG' doesn't match the release tag pattern $TAG_PATTERN (TAG_PATTERN in release-integrity.conf)."
               exit 1
             fi
             TAGS=$(jq -cn --arg tag "$INPUT_TAG" '[$tag]')
@@ -117,9 +123,9 @@ jobs:
             COUNT=1
             [ "$MODE" = full-audit ] && COUNT=$((FULL_AUDIT_PREVIOUS_RELEASES + 1))
             TAGS=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 100 --json tagName,publishedAt \
-              | jq -c --arg first "$FIRST_SIGNED_VERSION" --argjson count "$COUNT" '
+              | jq -c --arg first "$FIRST_SIGNED_VERSION" --arg pattern "$TAG_PATTERN" --argjson count "$COUNT" '
                   def version: ltrimstr("v") | split(".") | map(tonumber);
-                  [ .[] | select(.tagName | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))
+                  [ .[] | select(.tagName | test($pattern))
                         | select((.tagName | version) >= ($first | version)) ]
                   | sort_by(.publishedAt) | reverse | .[:$count] | map(.tagName)')
           fi
@@ -201,7 +207,7 @@ jobs:
     name: Report
     needs: [select, check]
     # Runs even when a check job failed or was cancelled, so that a check that didn't finish is reported, not silent
-    if: always() && github.repository == 'newrelic/newrelic-java-agent' && needs.select.outputs.skip != 'true'
+    if: always() && github.repository_owner == 'newrelic' && needs.select.outputs.skip != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     # Holds the Slack webhook secrets SLACK_WEBHOOK_TEAM and SLACK_WEBHOOK_BOTS

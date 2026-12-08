@@ -20,8 +20,9 @@
 # Requires: sha256sum, sigstore (pipx install sigstore), gh (authenticated), gpg
 #
 # Environment overrides:
-#   SIGNER_IDENTITY  expected Sigstore certificate identity (defaults to publish_release.yml at the release tag)
-#   GITHUB_REPOSITORY  repository the release and attestations belong to (defaults to newrelic/newrelic-java-agent)
+#   SIGNER_IDENTITY  expected Sigstore certificate identity (defaults to RELEASE_WORKFLOW_FILE at the release tag)
+#   RELEASE_WORKFLOW_FILE  the workflow file that signs the release (defaults to publish_release.yml)
+#   GITHUB_REPOSITORY  repository the release and attestations belong to (defaults to the repository of the current directory)
 #   SIGNING_FINGERPRINTS_FILE  PGP keys accepted on .asc files (defaults to signing-fingerprints.txt next to this script)
 
 SIGNING_FINGERPRINTS_FILE=${SIGNING_FINGERPRINTS_FILE:-$(dirname "$0")/signing-fingerprints.txt}
@@ -47,8 +48,9 @@ if test $# -ne 3
 RELEASE_TAG=$1
 SUMS_DIR=$2
 ARTIFACT_DIR=$3
-REPOSITORY=${GITHUB_REPOSITORY:-newrelic/newrelic-java-agent}
-SIGNER_IDENTITY=${SIGNER_IDENTITY:-https://github.com/${REPOSITORY}/.github/workflows/publish_release.yml@refs/tags/${RELEASE_TAG}}
+REPOSITORY=${GITHUB_REPOSITORY:-$(gh repo view --json nameWithOwner --jq .nameWithOwner 2> /dev/null)}
+test -n "${REPOSITORY}" || { echo "Can't tell which repository the release belongs to. Set GITHUB_REPOSITORY (owner/name) or run this from a clone of it."; exit 1; }
+SIGNER_IDENTITY=${SIGNER_IDENTITY:-https://github.com/${REPOSITORY}/.github/workflows/${RELEASE_WORKFLOW_FILE:-publish_release.yml}@refs/tags/${RELEASE_TAG}}
 SUMS=${SUMS_DIR}/SHA256SUMS
 
 fail() {
