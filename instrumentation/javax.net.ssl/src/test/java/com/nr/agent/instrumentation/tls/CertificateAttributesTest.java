@@ -60,6 +60,16 @@ public class CertificateAttributesTest {
     }
 
     @Test
+    public void equalsSignAndHashAreEscapedWhereverTheyAppearAsTheJdkDoes() {
+        assertEquals("2.5.4.97=a\\=b\\#c,CN=x", name("2.5.4.97=#0c05613d622363,CN=x"));
+        assertEquals("2.5.4.97=\\=\\#,CN=x", name("2.5.4.97=#0c023d23,CN=x"));
+        // The JDK's own output for such a value in a named attribute, which is not decoded again.
+        assertEquals("CN=x\\=\\#130141", name("CN=x\\=\\#130141"));
+        assertEquals(new X500Principal("CN=x\\=\\#130141").getName(X500Principal.RFC2253),
+                name("CN=x\\=\\#130141"));
+    }
+
+    @Test
     public void unnamedAttributeThatIsNotAStringKeepsTheHexForm() {
         assertEquals("CN=a,2.5.4.97=#020101", name("CN=a,2.5.4.97=#020101"));
         assertEquals("2.5.4.97=#0101ff", name("2.5.4.97=#0101ff"));

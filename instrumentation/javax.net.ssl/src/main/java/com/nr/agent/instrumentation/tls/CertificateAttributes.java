@@ -67,7 +67,8 @@ public final class CertificateAttributes {
 
     // The JDK writes an attribute it has no name for as OID=#<hex of the DER value>. Values that are directory strings
     // are decoded and escaped as RFC 2253 string values; any other type keeps the hex form. A hex value is only ever
-    // written by the JDK as #hex, since a string value that starts with # is escaped.
+    // written by the JDK as #hex, since a string value containing # is escaped. The JDK also escapes = and #
+    // wherever they appear, and so does escape().
     private static String decodeHexValues(String name) {
         if (name.indexOf("=#") < 0) {
             return name;
@@ -151,8 +152,8 @@ public final class CertificateAttributes {
         StringBuilder escaped = new StringBuilder(value.length());
         for (int i = 0; i < value.length(); i++) {
             char c = value.charAt(i);
-            boolean special = ",+\"\\<>;".indexOf(c) >= 0
-                    || (i == 0 && (c == ' ' || c == '#'))
+            boolean special = ",+\"\\<>;=#".indexOf(c) >= 0
+                    || (i == 0 && c == ' ')
                     || (i == value.length() - 1 && c == ' ');
             if (special) {
                 escaped.append('\\');
