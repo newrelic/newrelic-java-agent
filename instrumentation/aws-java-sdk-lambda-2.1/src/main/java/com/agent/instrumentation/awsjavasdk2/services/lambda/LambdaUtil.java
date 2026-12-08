@@ -127,7 +127,7 @@ public class LambdaUtil {
         if (metadata != null && metadata.partition() != null) {
             return metadata.partition().id();
         }
-        return AwsPartitionUtil.resolvePartition(region);
+        return AwsPartitionUtil.lookupPartition(region);
     }
 
     private static String getAccountId(Object sdkClient, String accessKey) {

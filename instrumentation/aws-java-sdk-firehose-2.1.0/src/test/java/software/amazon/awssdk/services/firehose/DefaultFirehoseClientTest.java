@@ -168,10 +168,10 @@ public class DefaultFirehoseClientTest {
 
     @Test
     public void testUnknownRegionDefaultsToAwsPartition() {
-        FirehoseClient client = clientFor(Region.of("mars-north-1"));
+        FirehoseClient client = clientFor(Region.of("foo-north-1"));
         txn(() -> client.describeDeliveryStream(DescribeDeliveryStreamRequest.builder().deliveryStreamName(DELIVERY_STREAM_NAME).build()));
         assertFirehoseTrace("Firehose/describeDeliveryStream/stream-name",
-                "arn:aws:firehose:mars-north-1:111111111111:deliverystream/stream-name", false);
+                "arn:aws:firehose:foo-north-1:111111111111:deliverystream/stream-name", false);
     }
 
     private FirehoseClient clientFor(Region region) {

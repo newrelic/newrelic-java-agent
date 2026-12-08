@@ -133,7 +133,7 @@ public class LambdaUtil {
                 return sdkPartition;
             }
         }
-        return AwsPartitionUtil.resolvePartition(region);
+        return AwsPartitionUtil.lookupPartition(region);
     }
 
     private static String getAccountId(Object sdkClient, String accessKey) {

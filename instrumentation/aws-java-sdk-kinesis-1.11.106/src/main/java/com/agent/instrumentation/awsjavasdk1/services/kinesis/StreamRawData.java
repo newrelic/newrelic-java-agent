@@ -68,6 +68,6 @@ public class StreamRawData {
                 return sdkPartition;
             }
         }
-        return AwsPartitionUtil.resolvePartition(region);
+        return AwsPartitionUtil.lookupPartition(region);
     }
 }

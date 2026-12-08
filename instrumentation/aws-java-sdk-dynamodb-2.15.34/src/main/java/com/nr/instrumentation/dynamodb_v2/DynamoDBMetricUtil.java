@@ -132,6 +132,6 @@ public abstract class DynamoDBMetricUtil {
         if (metadata != null && metadata.partition() != null) {
             return metadata.partition().id();
         }
-        return AwsPartitionUtil.resolvePartition(region.toString());
+        return AwsPartitionUtil.lookupPartition(region.toString());
     }
 }

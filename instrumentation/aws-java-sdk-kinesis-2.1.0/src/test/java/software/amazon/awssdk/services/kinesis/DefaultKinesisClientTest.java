@@ -301,10 +301,10 @@ public class DefaultKinesisClientTest {
 
     @Test
     public void testUnknownRegionDefaultsToAwsPartition() {
-        KinesisClient client = clientFor(Region.of("mars-north-1"));
+        KinesisClient client = clientFor(Region.of("foo-north-1"));
         txn(() -> client.describeStream(DescribeStreamRequest.builder().streamName(STREAM_NAME).build()));
         assertKinesisTrace("Kinesis/describeStream/stream-name",
-                "arn:aws:kinesis:mars-north-1:111111111111:stream/stream-name", false);
+                "arn:aws:kinesis:foo-north-1:111111111111:stream/stream-name", false);
     }
 
     private KinesisClient clientFor(Region region) {

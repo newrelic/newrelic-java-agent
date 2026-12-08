@@ -64,7 +64,7 @@ public class DAXUtilTest {
         assertEquals("aws-us-gov", DAXUtil.getPartitionFromRegion(Region.US_GOV_EAST_1));
         assertEquals("aws-cn", DAXUtil.getPartitionFromRegion(Region.CN_NORTH_1));
         assertEquals("aws-iso", DAXUtil.getPartitionFromRegion(Region.of("us-iso-east-1")));
-        assertEquals("aws", DAXUtil.getPartitionFromRegion(Region.of("mars-north-1")));
+        assertEquals("aws", DAXUtil.getPartitionFromRegion(Region.of("foo-north-1")));
         assertNull(DAXUtil.getPartitionFromRegion(null));
     }
 

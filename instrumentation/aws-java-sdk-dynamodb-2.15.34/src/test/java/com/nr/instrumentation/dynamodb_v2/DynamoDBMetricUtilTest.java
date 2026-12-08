@@ -115,7 +115,7 @@ public class DynamoDBMetricUtilTest {
         assertEquals("aws-us-gov", DynamoDBMetricUtil.getPartitionFromRegion(Region.US_GOV_EAST_1));
         assertEquals("aws-cn", DynamoDBMetricUtil.getPartitionFromRegion(Region.CN_NORTH_1));
         assertEquals("aws-iso", DynamoDBMetricUtil.getPartitionFromRegion(Region.of("us-iso-east-1")));
-        assertEquals("aws", DynamoDBMetricUtil.getPartitionFromRegion(Region.of("mars-north-1")));
+        assertEquals("aws", DynamoDBMetricUtil.getPartitionFromRegion(Region.of("foo-north-1")));
         assertNull(DynamoDBMetricUtil.getPartitionFromRegion(null));
     }
 
