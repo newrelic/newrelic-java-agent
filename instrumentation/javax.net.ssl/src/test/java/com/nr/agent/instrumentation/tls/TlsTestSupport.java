@@ -154,9 +154,8 @@ final class TlsTestSupport {
         }
     }
 
-    // The test runner has no Instrumentation instance, so it cannot weave bootstrap classes such as
-    // X509ExtendedTrustManager. These trust managers call TlsEvents where the woven checkServerTrusted does, after a
-    // successful check. The weave itself is verified with the agent jar.
+    // These trust managers call TlsEvents where the woven checkServerTrusted does, after a successful check, so the
+    // recording tests do not depend on weaving. TlsWeaveTest covers the weave itself.
     static final class ChainTrustManager extends X509ExtendedTrustManager {
         private final X509ExtendedTrustManager delegate;
 
