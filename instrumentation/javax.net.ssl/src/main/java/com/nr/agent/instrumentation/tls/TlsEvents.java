@@ -64,7 +64,7 @@ public final class TlsEvents {
     private static final Queue<Map<String, Object>> pendingCertificates = new LinkedBlockingQueue<>(MAX_PENDING_EVENTS);
     static final AtomicBoolean flushScheduled = new AtomicBoolean();
     static volatile long nextRetryNanos = System.nanoTime();
-    private static final AtomicBoolean errorLogged = new AtomicBoolean();
+    static final AtomicBoolean errorLogged = new AtomicBoolean();
     private static final AtomicBoolean scheduleErrorLogged = new AtomicBoolean();
     private static final ThreadLocal<int[]> trustCheckDepth = new ThreadLocal<>();
 
@@ -392,16 +392,21 @@ public final class TlsEvents {
 
         @Override
         public void run() {
-            if (hookRegistered.compareAndSet(false, true)) {
-                try {
-                    Thread thread = flushThread(this);
-                    Runtime.getRuntime().addShutdownHook(thread);
-                    hook = thread;
-                } catch (Throwable t) {
-                    logOnce(t);
+            // The sampler service logs anything thrown from here at ERROR on every run.
+            try {
+                if (hookRegistered.compareAndSet(false, true)) {
+                    try {
+                        Thread thread = flushThread(this);
+                        Runtime.getRuntime().addShutdownHook(thread);
+                        hook = thread;
+                    } catch (Throwable t) {
+                        logOnce(t);
+                    }
                 }
+                flush();
+            } catch (Throwable t) {
+                logOnce(t);
             }
-            flush();
         }
     }
 
@@ -420,7 +425,11 @@ public final class TlsEvents {
 
     private static void logOnce(Throwable t) {
         if (errorLogged.compareAndSet(false, true)) {
-            AgentBridge.getAgent().getLogger().log(Level.FINE, t, "Unable to record TLS connection details. Further errors will not be logged.");
+            try {
+                AgentBridge.getAgent().getLogger().log(Level.FINE, t, "Unable to record TLS connection details. Further errors will not be logged.");
+            } catch (Throwable ignored) {
+                // A failing logger must not turn a swallowed error into one that reaches the caller.
+            }
         }
     }
 }
