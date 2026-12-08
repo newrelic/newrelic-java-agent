@@ -424,7 +424,7 @@ public class JdbcHelper {
             synchronized (JdbcHelper.class) {
                 if (isSqlMetadataCommentsEnabled == null) {
                     try {
-                        Boolean isEnabled = NewRelic.getAgent().getConfig().getValue("transaction_tracer.sql_metadata_comments.enabled");
+                        Boolean isEnabled = NewRelic.getAgent().getConfig().getValue("transaction_tracer.sql_metadata_comments.enabled", false);
                         // Only cache if we got a non-null value (config service is ready)
                         if (isEnabled != null) {
                             isSqlMetadataCommentsEnabled = isEnabled;
