@@ -505,6 +505,7 @@ common: &default_settings
     # This instrumentation reports SSLConnectionDetails and SSLPeerCertificate events for
     # outbound TLS connections whose server certificate chain passes validation.
     # Events are not recorded in high security mode or when custom_insights_events is disabled.
+    # When enabled, peer hostnames and certificate subject and issuer names are sent to New Relic.
     # Can also be set with the NEW_RELIC_CLASS_TRANSFORMER_TLS_INSTRUMENTATION_ENABLED environment variable.
     tls_instrumentation:
       enabled: false
