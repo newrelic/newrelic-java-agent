@@ -82,6 +82,28 @@ public class DefaultLambdaClient_InstrumentationTest {
         assertEquals("arn:aws:lambda:us-east-1:123456789012:function:my-function", trace.getTracerAttributes().get("cloud.resource_id"));
     }
 
+    // A partial ARN has no partition, so it is derived from the region of the client.
+    @Test
+    public void testInvokeGovPartition() {
+        LambdaClient govClient = LambdaClient.builder()
+                .httpClient(new MockHttpClient())
+                .credentialsProvider(new CredProvider())
+                .region(Region.US_GOV_WEST_1)
+                .build();
+        Introspector introspector = InstrumentationTestRunner.getIntrospector();
+        txnWithPartialArn(govClient);
+        SpanEvent lambdaSpan = introspector.getSpanEvents().stream()
+                .filter(span -> span.getName().equals("Lambda/invoke/my-function"))
+                .findFirst().orElse(null);
+        assertNotNull(lambdaSpan);
+        assertEquals("arn:aws-us-gov:lambda:us-gov-west-1:123456789012:function:my-function", lambdaSpan.getAgentAttributes().get("cloud.resource_id"));
+    }
+
+    @Trace(dispatcher = true)
+    public void txnWithPartialArn(LambdaClient client) {
+        client.invoke(InvokeRequest.builder().functionName("123456789012:function:my-function").build());
+    }
+
     @Trace(dispatcher = true)
     public void txn() {
         InvokeRequest request = InvokeRequest.builder()

@@ -8,9 +8,12 @@
 package com.agent.instrumentation.awsjavasdk2.services.lambda;
 
 import com.newrelic.agent.bridge.AgentBridge;
+import com.newrelic.agent.bridge.aws.AwsPartitionUtil;
 import com.newrelic.api.agent.CloudAccountInfo;
 import com.newrelic.api.agent.CloudParameters;
 import com.newrelic.api.agent.NewRelic;
+import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.regions.RegionMetadata;
 
 import java.util.function.Function;
 import java.util.logging.Level;
@@ -22,10 +25,9 @@ public class LambdaUtil {
     private static final String PLATFORM = "aws_lambda";
     private static final String NULL_ARN = "";
     private static final FunctionProcessedData NULL_DATA = new FunctionProcessedData(NULL_ARN, NULL_ARN);
-    private static final String PREFIX = "arn:aws:lambda:";
     private static final Pattern FUNC_REF_PATTERN = Pattern.compile(
-            "(arn:(aws[a-zA-Z-]*)?:lambda:)?" + // arn prefix
-            "((?<region>[a-z]{2}((-gov)|(-iso([a-z]?)))?-[a-z]+-\\d{1}):)?" + // region
+            "(arn:(?<partition>aws[a-zA-Z-]*)?:lambda:)?" + // arn prefix, with the partition if present
+            "((?<region>(?:eusc-[a-z]{2}|[a-z]{2}(?:-gov|-iso[a-z]?)?)-[a-z]+-\\d{1}):)?" + // region: the eusc regions have an extra segment (eusc-de-east-1)
             "((?<accountId>\\d{12}):)?" + // account id
             "(function:)?" + // constant
             "(?<functionName>[a-zA-Z0-9-\\.]+)" + // function name (only required part)
@@ -74,6 +76,7 @@ public class LambdaUtil {
             return NULL_DATA;
         }
 
+        String partition = matcher.group("partition");
         String region = matcher.group("region");
         String accountId = matcher.group("accountId");
         String qualifier = matcher.group("qualifier");
@@ -100,15 +103,31 @@ public class LambdaUtil {
                 qualifier = data.getQualifier();
             }
 
+            if (partition == null) {
+                // if the partition is not provided, it is derived from the region.
+                partition = getPartitionFromRegion(region);
+            }
+
+            String functionArn = "arn:" + partition + ":lambda:" + region + ":" + accountId + ":function:" + functionName;
             if (qualifier == null || qualifier.isEmpty() || "$LATEST".equals(qualifier)) {
-                arn = PREFIX + region + ":" + accountId + ":function:" + functionName;
+                arn = functionArn;
             } else {
-                arn = PREFIX + region + ":" + accountId + ":function:" + functionName + ":" + qualifier;
+                arn = functionArn + ":" + qualifier;
             }
         } else {
             NewRelic.getAgent().getLogger().log(Level.INFO, "aws-lambda: Missing information to assemble ARN.");
         }
         return new FunctionProcessedData(functionName, arn);
+    }
+
+    private static String getPartitionFromRegion(String region) {
+        //Coerce string regions into real Regions to access the partition via the Region metadata api.
+        Region sdkRegion = Region.of(region);
+        RegionMetadata metadata = sdkRegion.metadata();
+        if (metadata != null && metadata.partition() != null) {
+            return metadata.partition().id();
+        }
+        return AwsPartitionUtil.resolvePartition(region);
     }
 
     private static String getAccountId(Object sdkClient, String accessKey) {
