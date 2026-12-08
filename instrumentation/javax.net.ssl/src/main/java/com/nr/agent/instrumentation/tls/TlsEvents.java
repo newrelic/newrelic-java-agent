@@ -190,7 +190,7 @@ public final class TlsEvents {
         CertificateAttributes.putIfPresent(connection, "cipherSuite", cipherSuite);
         CertificateAttributes.putIfPresent(connection, "principalName", CertificateAttributes.name(chain[0].getSubjectX500Principal()));
         try {
-            OfferedGroups.putAttributes(connection, parametersOf(socket, engine));
+            OfferedGroups.putAttributes(connection, parametersOf(socket, engine), socket != null ? socket : engine);
         } catch (Throwable t) {
             logOnce(t);
         }

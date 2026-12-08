@@ -249,6 +249,18 @@ public class TlsEventsTest {
     }
 
     @Test
+    public void tls12OnlyClientDoesNotOfferHybridGroups() throws Exception {
+        // JDK 20+ reports the configured groups, hybrids included, even when TLS 1.3 is not enabled.
+        Assume.assumeTrue(TlsTestSupport.hasMethod("getNamedGroups"));
+        TlsTestSupport.handshake(rsaServer.port(), "TLSv1.2", new TlsTestSupport.ChainTrustManager(rsaRoot.certificate));
+
+        Map<String, Object> connection = TlsTestSupport.flushAndGet(TlsEvents.CONNECTION_EVENT).get(0);
+        assertEquals("parameters", connection.get("offeredGroupsSource"));
+        assertEquals(false, connection.get("pqcHybridOffered"));
+        assertFalse(String.valueOf(connection.get("offeredGroups")).toUpperCase().contains("MLKEM"));
+    }
+
+    @Test
     public void internalErrorDoesNotReachTheApplication() throws Exception {
         Socket brokenSocket = new Socket() {
             @Override

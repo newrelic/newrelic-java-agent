@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -33,6 +34,9 @@ final class OfferedGroups {
     static final String SOURCE_JDK_DEFAULT = "jdk_default";
 
     static final String NAMED_GROUPS_PROPERTY = "jdk.tls.namedGroups";
+
+    private static final String JSSE_PACKAGE = "sun.security.ssl.";
+    private static final String TLS_13 = "TLSv1.3";
 
     // SSLParameters#getNamedGroups is absent before JDK 20, and the agent compiles for Java 8.
     private static final Method GET_NAMED_GROUPS = findGetNamedGroups();
@@ -58,11 +62,12 @@ final class OfferedGroups {
 
     /**
      * Adds the offered groups, their source and, when the groups are known, whether a hybrid group is among them.
+     * {@code endpoint} is the socket or engine the parameters came from.
      */
-    static void putAttributes(Map<String, Object> connection, SSLParameters parameters) throws Exception {
+    static void putAttributes(Map<String, Object> connection, SSLParameters parameters, Object endpoint) throws Exception {
         String[] names = parameters == null ? null : parametersGroups(parameters);
         String source = SOURCE_PARAMETERS;
-        if (names == null) {
+        if (names == null && isJsse(endpoint)) {
             names = systemPropertyGroups();
             source = SOURCE_SYSTEM_PROPERTY;
         }
@@ -77,6 +82,9 @@ final class OfferedGroups {
                 ianaNames.add(ianaName(name));
             }
         }
+        if (parameters != null && !offersTls13(parameters)) {
+            removeTls13OnlyGroups(ianaNames);
+        }
         CertificateAttributes.putIfPresent(connection, GROUPS, join(ianaNames));
         connection.put(SOURCE, source);
         connection.put(PQC_HYBRID_OFFERED, containsPqcHybrid(ianaNames));
@@ -85,6 +93,27 @@ final class OfferedGroups {
     static String ianaName(String jdkName) {
         String ianaName = IANA_NAMES.get(jdkName.toLowerCase(Locale.ROOT));
         return ianaName == null ? jdkName : ianaName;
+    }
+
+    // JDK 20+ reports the configured groups, including hybrids, even when the protocols leave no way to use them.
+    static void removeTls13OnlyGroups(List<String> ianaNames) {
+        for (Iterator<String> it = ianaNames.iterator(); it.hasNext(); ) {
+            String name = it.next();
+            if (PQC_HYBRID_NAMES.contains(name) || name.toUpperCase(Locale.ROOT).contains("MLKEM")) {
+                it.remove();
+            }
+        }
+    }
+
+    // Unset protocols mean the provider default, which includes TLS 1.3 where the JDK supports it.
+    private static boolean offersTls13(SSLParameters parameters) {
+        String[] protocols = parameters.getProtocols();
+        return protocols == null || Arrays.asList(protocols).contains(TLS_13);
+    }
+
+    // Other providers, such as Netty OpenSSL or Conscrypt, do not read jdk.tls.namedGroups.
+    private static boolean isJsse(Object endpoint) {
+        return endpoint != null && endpoint.getClass().getName().startsWith(JSSE_PACKAGE);
     }
 
     static boolean containsPqcHybrid(List<String> ianaNames) {

@@ -8,12 +8,17 @@
 package com.nr.agent.instrumentation.tls;
 
 import org.junit.After;
+import org.junit.Assume;
 import org.junit.Before;
 import org.junit.Test;
 
+import javax.net.ssl.SSLEngine;
+import javax.net.ssl.SSLParameters;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.Assert.assertEquals;
@@ -26,7 +31,9 @@ public class OfferedGroupsTest {
     private String previousProperty;
 
     @Before
-    public void saveProperty() {
+    public void saveProperty() throws Exception {
+        // The JDK reads jdk.tls.namedGroups once, so initialize it before any test sets the property.
+        jsseEngine();
         previousProperty = System.getProperty(OfferedGroups.NAMED_GROUPS_PROPERTY);
     }
 
@@ -37,6 +44,10 @@ public class OfferedGroupsTest {
         } else {
             System.setProperty(OfferedGroups.NAMED_GROUPS_PROPERTY, previousProperty);
         }
+    }
+
+    private static SSLEngine jsseEngine() throws Exception {
+        return TlsTestSupport.engine("localhost", 443);
     }
 
     @Test
@@ -72,7 +83,7 @@ public class OfferedGroupsTest {
         System.setProperty(OfferedGroups.NAMED_GROUPS_PROPERTY, " secp384r1 , X25519 ,,prime256v1");
 
         Map<String, Object> connection = new HashMap<>();
-        OfferedGroups.putAttributes(connection, null);
+        OfferedGroups.putAttributes(connection, null, jsseEngine());
 
         assertEquals("secp384r1,x25519,secp256r1", connection.get("offeredGroups"));
         assertEquals("system_property", connection.get("offeredGroupsSource"));
@@ -84,7 +95,7 @@ public class OfferedGroupsTest {
         System.setProperty(OfferedGroups.NAMED_GROUPS_PROPERTY, "x25519,X25519MLKEM768");
 
         Map<String, Object> connection = new HashMap<>();
-        OfferedGroups.putAttributes(connection, null);
+        OfferedGroups.putAttributes(connection, null, jsseEngine());
 
         assertEquals("x25519,X25519MLKEM768", connection.get("offeredGroups"));
         assertEquals(true, connection.get("pqcHybridOffered"));
@@ -99,12 +110,46 @@ public class OfferedGroupsTest {
                 System.setProperty(OfferedGroups.NAMED_GROUPS_PROPERTY, value);
             }
             Map<String, Object> connection = new HashMap<>();
-            OfferedGroups.putAttributes(connection, null);
+            OfferedGroups.putAttributes(connection, null, jsseEngine());
 
             assertEquals("jdk_default", connection.get("offeredGroupsSource"));
             assertNull(connection.get("offeredGroups"));
             assertFalse(connection.containsKey("pqcHybridOffered"));
         }
+    }
+
+    @Test
+    public void propertyIsIgnoredForNonJsseEndpoints() throws Exception {
+        System.setProperty(OfferedGroups.NAMED_GROUPS_PROPERTY, "x25519,X25519MLKEM768");
+
+        Map<String, Object> connection = new HashMap<>();
+        OfferedGroups.putAttributes(connection, null, new Object());
+
+        assertEquals("jdk_default", connection.get("offeredGroupsSource"));
+        assertNull(connection.get("offeredGroups"));
+        assertFalse(connection.containsKey("pqcHybridOffered"));
+    }
+
+    @Test
+    public void tls13OnlyGroupsAreDroppedWhenTls13IsNotEnabled() {
+        List<String> names = new ArrayList<>(Arrays.asList("X25519MLKEM768", "x25519", "SecP256r1MLKEM768", "FutureMLKEM1024", "secp384r1"));
+        OfferedGroups.removeTls13OnlyGroups(names);
+
+        assertEquals(Arrays.asList("x25519", "secp384r1"), names);
+    }
+
+    @Test
+    public void propertyHybridsAreDroppedForTls12OnlyParameters() throws Exception {
+        Assume.assumeFalse(TlsTestSupport.hasMethod("getNamedGroups"));
+        System.setProperty(OfferedGroups.NAMED_GROUPS_PROPERTY, "X25519MLKEM768,x25519");
+        SSLParameters parameters = new SSLParameters();
+        parameters.setProtocols(new String[] { "TLSv1.2" });
+
+        Map<String, Object> connection = new HashMap<>();
+        OfferedGroups.putAttributes(connection, parameters, jsseEngine());
+
+        assertEquals("x25519", connection.get("offeredGroups"));
+        assertEquals(false, connection.get("pqcHybridOffered"));
     }
 
     @Test
@@ -117,7 +162,7 @@ public class OfferedGroupsTest {
         System.setProperty(OfferedGroups.NAMED_GROUPS_PROPERTY, names.toString());
 
         Map<String, Object> connection = new HashMap<>();
-        OfferedGroups.putAttributes(connection, null);
+        OfferedGroups.putAttributes(connection, null, jsseEngine());
 
         assertEquals(CertificateAttributes.MAX_STRING_LENGTH, ((String) connection.get("offeredGroups")).length());
         assertTrue("a hybrid group past the cap still counts", (Boolean) connection.get("pqcHybridOffered"));
