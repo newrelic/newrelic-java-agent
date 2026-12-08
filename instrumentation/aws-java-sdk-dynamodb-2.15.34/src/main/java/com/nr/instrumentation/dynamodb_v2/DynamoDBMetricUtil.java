@@ -123,7 +123,8 @@ public abstract class DynamoDBMetricUtil {
         return null;
     }
 
-    protected static String getPartitionFromRegion(Region region) {
+    //visible for testing
+    static String getPartitionFromRegion(Region region) {
         if (region == null) {
             return null;
         }

@@ -68,7 +68,7 @@ public class DeliveryStreamRawData {
 
     //For v2 modules like this one, the partition is available via the metadata api.
     //If the sdk doesn't recognize the region, it will fall back to the Agent Bridge's lookup table.
-    protected static String getPartitionFromRegion(Region region) {
+    private static String getPartitionFromRegion(Region region) {
         if (region == null) {
             return null;
         }
