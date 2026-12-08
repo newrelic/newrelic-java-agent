@@ -277,7 +277,7 @@ The alerts use the Slack webhooks in the `release-integrity-alerts` environment:
 #### Triggers
 
 - Manually.
-- Every 15 minutes (`quick-audit`) and twice a day (`full-audit`). The schedules are currently commented out in the workflow.
+- Every 15 minutes (`quick-audit`) and twice a day (`full-audit`).
 
 ---
 

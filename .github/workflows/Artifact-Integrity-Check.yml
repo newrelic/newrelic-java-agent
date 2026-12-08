@@ -18,12 +18,11 @@ permissions:
   contents: read
 
 on:
-  # Schedules are disabled until the workflow has been tested on GitHub with manual runs. To enable them, uncomment
-  # these lines. Keep the two crons in step with QUICK_AUDIT_SCHEDULE and FULL_AUDIT_SCHEDULE below: the schedule that
-  # fired selects the mode.
-  # schedule:
-  #   - cron: '*/15 * * * *'
-  #   - cron: '17 5,17 * * *'
+  # Keep the two crons in step with QUICK_AUDIT_SCHEDULE and FULL_AUDIT_SCHEDULE below: the schedule that fired selects
+  # the mode.
+  schedule:
+    - cron: '*/15 * * * *'
+    - cron: '17 5,17 * * *'
   workflow_dispatch:
     inputs:
       mode:
