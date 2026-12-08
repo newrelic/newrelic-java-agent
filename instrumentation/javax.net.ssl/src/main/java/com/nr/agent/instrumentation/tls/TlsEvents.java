@@ -339,9 +339,18 @@ public final class TlsEvents {
                     flush();
                 }
             };
-            Runtime.getRuntime().addShutdownHook(new Thread(flush, "New Relic TLS Events Flush"));
+            Runtime.getRuntime().addShutdownHook(flushThread(flush));
             AgentBridge.privateApi.addSampler(flush, FLUSH_SECONDS, TimeUnit.SECONDS);
         }
+    }
+
+    // The hook lives until the JVM exits and inherits its creator's context class loader, which on an application
+    // server is a webapp loader that would then never be collected.
+    static Thread flushThread(Runnable flush) {
+        Thread thread = new Thread(flush, "New Relic TLS Events Flush");
+        thread.setContextClassLoader(null);
+        thread.setDaemon(true);
+        return thread;
     }
 
     private static String emptyToNull(String value) {
