@@ -29,9 +29,10 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -57,10 +58,13 @@ public final class TlsEvents {
     private static final String AGENT_DEPENDENCY_PACKAGE = "com.newrelic.agent.deps.";
 
     static final AtomicReference<Window> window = new AtomicReference<>(new Window(System.currentTimeMillis()));
-    private static final ConcurrentLinkedQueue<Map<String, Object>> pendingConnections = new ConcurrentLinkedQueue<>();
-    private static final ConcurrentLinkedQueue<Map<String, Object>> pendingCertificates = new ConcurrentLinkedQueue<>();
+    // Bounded, so that events buffered while the flush cannot be scheduled do not pile up across windows.
+    static final int MAX_PENDING_EVENTS = 2 * MAX_NEW_EVENTS_PER_HOUR;
+    private static final Queue<Map<String, Object>> pendingConnections = new LinkedBlockingQueue<>(MAX_PENDING_EVENTS);
+    private static final Queue<Map<String, Object>> pendingCertificates = new LinkedBlockingQueue<>(MAX_PENDING_EVENTS);
     static final AtomicBoolean flushScheduled = new AtomicBoolean();
     private static final AtomicBoolean errorLogged = new AtomicBoolean();
+    private static final AtomicBoolean scheduleErrorLogged = new AtomicBoolean();
     private static final ThreadLocal<int[]> trustCheckDepth = new ThreadLocal<>();
 
     private TlsEvents() {
@@ -217,12 +221,12 @@ public final class TlsEvents {
         }
         connection.put("language", "java");
         if (Window.tryAccept(current.connectionEvents)) {
-            pendingConnections.add(connection);
+            pendingConnections.offer(connection);
         }
 
         for (int sequence = 0; sequence < chain.length; sequence++) {
             if (chain[sequence] != null && Window.tryAccept(current.certificateEvents)) {
-                pendingCertificates.add(certificateEvent(host, peerPort, sequence, chain[sequence]));
+                pendingCertificates.offer(certificateEvent(host, peerPort, sequence, chain[sequence]));
             }
         }
         scheduleFlush();
@@ -303,7 +307,7 @@ public final class TlsEvents {
         return hex.toString();
     }
 
-    private static List<Map<String, Object>> drain(ConcurrentLinkedQueue<Map<String, Object>> queue) {
+    private static List<Map<String, Object>> drain(Queue<Map<String, Object>> queue) {
         List<Map<String, Object>> drained = new ArrayList<>();
         Map<String, Object> event;
         while ((event = queue.poll()) != null) {
@@ -336,9 +340,32 @@ public final class TlsEvents {
     // access control context and inheritable thread locals, any of which would keep a web application's class loader
     // reachable until the JVM exits. The first run is FLUSH_SECONDS after the first event, so a JVM that exits sooner
     // does not flush the events it buffered.
+    //
+    // The sampler service may not exist yet when an application handshake arrives during agent startup, or may be shut
+    // down. The flag is cleared when registration fails, so a later event retries. Retries happen only for handshakes
+    // that record a new event, which the per-window caps bound, and the pending queues are bounded meanwhile.
     static void scheduleFlush() {
-        if (flushScheduled.compareAndSet(false, true)) {
-            AgentBridge.privateApi.addSampler(new FlushSampler(), FLUSH_SECONDS, TimeUnit.SECONDS);
+        if (!flushScheduled.compareAndSet(false, true)) {
+            return;
+        }
+        boolean registered = false;
+        try {
+            registered = AgentBridge.privateApi.addSampler(new FlushSampler(), FLUSH_SECONDS, TimeUnit.SECONDS) != null;
+            if (!registered) {
+                logScheduleFailureOnce(new IllegalStateException("The sampler service did not accept the TLS flush sampler"));
+            }
+        } catch (Throwable t) {
+            logScheduleFailureOnce(t);
+        } finally {
+            if (!registered) {
+                flushScheduled.set(false);
+            }
+        }
+    }
+
+    private static void logScheduleFailureOnce(Throwable t) {
+        if (scheduleErrorLogged.compareAndSet(false, true)) {
+            AgentBridge.getAgent().getLogger().log(Level.FINE, t, "Unable to schedule the TLS events flush. It is retried when the next event is recorded, and this is not logged again.");
         }
     }
 

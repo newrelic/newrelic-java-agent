@@ -16,6 +16,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 
 import java.io.Closeable;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.ByteArrayOutputStream;
 import java.lang.ref.WeakReference;
@@ -48,7 +49,11 @@ public class TlsFlushHookTest {
             @Override
             public Closeable addSampler(Runnable runnable, int period, TimeUnit unit) {
                 sampler.set(runnable);
-                return null;
+                return new Closeable() {
+                    @Override
+                    public void close() throws IOException {
+                    }
+                };
             }
         };
         TlsEvents.FlushSampler flushSampler = null;
