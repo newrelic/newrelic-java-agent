@@ -298,6 +298,22 @@ public interface Transaction extends com.newrelic.api.agent.Transaction {
     TracedActivity createAndStartTracedActivity();
 
     /**
+     * Starts a segment under the given parent segment, with the given span id, instead of under the current thread's
+     * last tracer with a generated id. Used by the New Relic OpenTelemetry distro to make an OpenTelemetry span a
+     * segment of this transaction. Implementations that do not support it fall back to a plain segment.
+     *
+     * @param category      metric category, e.g. "Custom"
+     * @param segmentName   segment name
+     * @param parentSegment the parent segment, or null for the current thread's last tracer
+     * @param spanId        16 character hex span id for the segment, or null to generate one
+     * @return the segment, never null
+     */
+    default com.newrelic.api.agent.Segment startSegment(String category, String segmentName,
+            com.newrelic.api.agent.Segment parentSegment, String spanId) {
+        return startSegment(category, segmentName);
+    }
+
+    /**
      * Create a distributed trace payload.
      *
      * @return a {@link DistributedTracePayload}

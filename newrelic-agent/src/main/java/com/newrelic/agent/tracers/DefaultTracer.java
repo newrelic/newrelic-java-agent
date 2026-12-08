@@ -190,6 +190,16 @@ public class DefaultTracer extends AbstractTracer {
         }
     }
 
+    /**
+     * Sets the guid (span id) before anything has read it. Ignored once the guid exists, so an id already reported
+     * is never changed.
+     */
+    public void setGuid(String guid) {
+        if (this.guid == null) {
+            this.guid = guid;
+        }
+    }
+
     @Override
     public String getGuid() {
         if (this.guid == null) {

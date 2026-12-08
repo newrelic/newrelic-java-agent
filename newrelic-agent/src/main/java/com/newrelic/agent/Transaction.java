@@ -49,6 +49,7 @@ import com.newrelic.agent.trace.TransactionTraceService;
 import com.newrelic.agent.tracers.ClassMethodSignature;
 import com.newrelic.agent.tracers.ClassMethodSignatures;
 import com.newrelic.agent.tracers.OtherRootTracer;
+import com.newrelic.agent.tracers.DefaultTracer;
 import com.newrelic.agent.tracers.Tracer;
 import com.newrelic.agent.tracers.TracerFlags;
 import com.newrelic.agent.tracers.TransactionActivityInitiator;
@@ -2414,11 +2415,27 @@ public class Transaction {
      * has to happen inside the transaction class because it requires updates to an async map (runningChildren)
      */
     public Segment startSegment(String category, String segmentName) {
+        return startSegment(category, segmentName, null, null);
+    }
+
+    /**
+     * Starts a segment like {@link #startSegment(String, String)}, optionally under a given parent segment instead of
+     * the current thread's last tracer, and optionally with a given span id (the segment's guid). Used by the New Relic
+     * OpenTelemetry distro so that an OpenTelemetry span becomes a segment with the span's own id, nested under its
+     * OpenTelemetry parent.
+     *
+     * @param parentSegment parent segment, or null to use the last tracer of the current thread
+     * @param spanId        16 character hex span id, or null to generate one
+     */
+    public Segment startSegment(String category, String segmentName, com.newrelic.api.agent.Segment parentSegment, String spanId) {
         if (counts.isOverTracerSegmentLimit() || ServiceFactory.getServiceManager().getCircuitBreakerService().isTripped() || isIgnore()) {
             return null;
         }
 
-        Tracer parent = getTransactionActivity().getLastTracer();
+        Tracer parent = parentSegment instanceof Segment ? ((Segment) parentSegment).getTracer() : null;
+        if (parent == null) {
+            parent = getTransactionActivity().getLastTracer();
+        }
         if (parent == null || parent.isLeaf()) {
             // If we don't have a parent tracer or the parent is a leaf node, we don't want to allow a Segment
             Agent.LOG.log(Level.FINER, "Transaction {0}: cannot create event, no last tracer on {1}", this,
@@ -2432,6 +2449,9 @@ public class Transaction {
         ClassMethodSignature cms = new ClassMethodSignature(segmentName, "", "");
         Tracer tracer = new OtherRootTracer(txa, cms, SEGMENT_INVOKER, SEGMENT_URI);
         tracer.setMetricName(category, segmentName);
+        if (spanId != null && tracer instanceof DefaultTracer) {
+            ((DefaultTracer) tracer).setGuid(spanId);
+        }
 
         AgentBridge.TokenAndRefCount tokenAndRefCount = AgentBridge.activeToken.get();
         if (tokenAndRefCount != null) {

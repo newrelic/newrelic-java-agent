@@ -493,6 +493,22 @@ public class TransactionApiImpl implements com.newrelic.agent.bridge.Transaction
     }
 
     @Override
+    public Segment startSegment(String category, String segmentName, Segment parentSegment, String spanId) {
+        Transaction tx = getTransactionIfExists();
+        if (null == tx) {
+            return NoOpSegment.INSTANCE;
+        }
+        if (category == null || category.isEmpty()) {
+            category = MetricNames.CUSTOM;
+        }
+        if (segmentName == null || segmentName.isEmpty()) {
+            segmentName = com.newrelic.agent.Segment.UNNAMED_SEGMENT;
+        }
+        Segment segment = tx.startSegment(category, segmentName, parentSegment, spanId);
+        return segment == null ? NoOpSegment.INSTANCE : segment;
+    }
+
+    @Override
     public void expireAllTokens() {
         Transaction tx = getTransactionIfExists();
         if (null != tx) {
