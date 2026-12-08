@@ -63,6 +63,7 @@ public final class TlsEvents {
     private static final Queue<Map<String, Object>> pendingConnections = new LinkedBlockingQueue<>(MAX_PENDING_EVENTS);
     private static final Queue<Map<String, Object>> pendingCertificates = new LinkedBlockingQueue<>(MAX_PENDING_EVENTS);
     static final AtomicBoolean flushScheduled = new AtomicBoolean();
+    static volatile long nextRetryNanos = System.nanoTime();
     private static final AtomicBoolean errorLogged = new AtomicBoolean();
     private static final AtomicBoolean scheduleErrorLogged = new AtomicBoolean();
     private static final ThreadLocal<int[]> trustCheckDepth = new ThreadLocal<>();
@@ -118,6 +119,7 @@ public final class TlsEvents {
 
     public static void recordTrustedServer(Socket socket, X509Certificate[] chain) {
         try {
+            retryFlushIfPending();
             Window current = currentWindow();
             if (!hasLeaf(chain) || !recordingAllowed(current)) {
                 return;
@@ -143,6 +145,7 @@ public final class TlsEvents {
 
     public static void recordTrustedServer(SSLEngine engine, X509Certificate[] chain) {
         try {
+            retryFlushIfPending();
             Window current = currentWindow();
             if (!hasLeaf(chain) || !recordingAllowed(current)) {
                 return;
@@ -358,8 +361,22 @@ public final class TlsEvents {
             logScheduleFailureOnce(t);
         } finally {
             if (!registered) {
+                nextRetryNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(FLUSH_SECONDS);
                 flushScheduled.set(false);
             }
+        }
+    }
+
+    // A handshake that is a dedup hit, or that arrives after the caps are spent, records nothing and so never reaches
+    // scheduleFlush. Without this, events whose first scheduling attempt failed would wait for a new peer. Handshakes
+    // are frequent and addSampler can keep failing, for example once the sampler service is shut down, so attempts are
+    // spaced out. The common case is one volatile read.
+    private static void retryFlushIfPending() {
+        if (flushScheduled.get() || (pendingConnections.isEmpty() && pendingCertificates.isEmpty())) {
+            return;
+        }
+        if (System.nanoTime() - nextRetryNanos >= 0) {
+            scheduleFlush();
         }
     }
 

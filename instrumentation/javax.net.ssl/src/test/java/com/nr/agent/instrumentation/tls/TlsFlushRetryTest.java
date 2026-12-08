@@ -71,6 +71,7 @@ public class TlsFlushRetryTest {
     public void restoreApi() {
         AgentBridge.privateApi = previousApi;
         TlsEvents.flushScheduled.set(previouslyScheduled);
+        TlsEvents.nextRetryNanos = System.nanoTime();
         TlsTestSupport.reset();
     }
 
@@ -154,6 +155,98 @@ public class TlsFlushRetryTest {
 
         assertEquals(TlsEvents.MAX_PENDING_EVENTS, TlsTestSupport.flushAndGet(TlsEvents.CONNECTION_EVENT).size());
         assertEquals(TlsEvents.MAX_PENDING_EVENTS, TlsTestSupport.flushAndGet(TlsEvents.CERTIFICATE_EVENT).size());
+    }
+
+    @Test
+    public void dedupHitsRetryAFlushThatCouldNotBeScheduled() throws Exception {
+        final AtomicInteger attempts = new AtomicInteger();
+        final AtomicReference<Runnable> sampler = new AtomicReference<>();
+        AgentBridge.privateApi = new NoOpPrivateApi() {
+            @Override
+            public Closeable addSampler(Runnable runnable, int period, TimeUnit unit) {
+                if (attempts.incrementAndGet() <= 3) {
+                    throw new IllegalStateException("the sampler service does not exist yet");
+                }
+                sampler.set(runnable);
+                return new Closeable() {
+                    @Override
+                    public void close() throws IOException {
+                    }
+                };
+            }
+        };
+
+        handshake("only.example");
+        assertEquals(1, attempts.get());
+
+        // Handshakes within the retry interval do not each attempt registration.
+        handshake("only.example");
+        handshake("only.example");
+        assertEquals(1, attempts.get());
+
+        for (int hit = 0; hit < 5 && sampler.get() == null; hit++) {
+            TlsEvents.nextRetryNanos = System.nanoTime();
+            handshake("only.example");
+        }
+        assertEquals(4, attempts.get());
+        assertNotNull("dedup hits never registered the flush sampler", sampler.get());
+
+        TlsEvents.FlushSampler flushSampler = (TlsEvents.FlushSampler) sampler.get();
+        try {
+            flushSampler.run();
+            assertEquals(1, TlsTestSupport.flushAndGet(TlsEvents.CONNECTION_EVENT).size());
+            assertEquals(2, TlsTestSupport.flushAndGet(TlsEvents.CERTIFICATE_EVENT).size());
+        } finally {
+            if (flushSampler.hook != null) {
+                Runtime.getRuntime().removeShutdownHook(flushSampler.hook);
+            }
+        }
+    }
+
+    @Test
+    public void handshakesAfterTheCapsAreSpentRetryTheFlush() throws Exception {
+        final AtomicInteger attempts = new AtomicInteger();
+        AgentBridge.privateApi = new NoOpPrivateApi() {
+            @Override
+            public Closeable addSampler(Runnable runnable, int period, TimeUnit unit) {
+                attempts.incrementAndGet();
+                throw new IllegalStateException("no sampler service");
+            }
+        };
+
+        handshake("first.example");
+        assertEquals(1, attempts.get());
+
+        TlsEvents.Window spent = new TlsEvents.Window(System.currentTimeMillis());
+        spent.connectionEvents.set(TlsEvents.MAX_NEW_EVENTS_PER_HOUR);
+        spent.certificateEvents.set(TlsEvents.MAX_NEW_EVENTS_PER_HOUR);
+        TlsEvents.window.set(spent);
+        TlsEvents.nextRetryNanos = System.nanoTime();
+        handshake("second.example");
+
+        assertEquals(2, attempts.get());
+    }
+
+    @Test
+    public void aFlushThatIsAlreadyScheduledIsNotRetried() throws Exception {
+        final AtomicInteger attempts = new AtomicInteger();
+        AgentBridge.privateApi = new NoOpPrivateApi() {
+            @Override
+            public Closeable addSampler(Runnable runnable, int period, TimeUnit unit) {
+                attempts.incrementAndGet();
+                return new Closeable() {
+                    @Override
+                    public void close() throws IOException {
+                    }
+                };
+            }
+        };
+
+        handshake("only.example");
+        TlsEvents.nextRetryNanos = System.nanoTime();
+        handshake("only.example");
+
+        assertEquals(1, attempts.get());
     }
 
     private static void handshake(String serverName) throws Exception {
