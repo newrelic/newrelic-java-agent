@@ -184,6 +184,10 @@ public class HttpClient_Instrumentation {
 
     private static URI getUri(HttpHost target, HttpRequest request) throws URISyntaxException {
         String path = request.getPath();
+        int queryStringIdx = path.indexOf('?');
+        if (queryStringIdx >= 0) {
+            path = path.substring(0, queryStringIdx);
+        }
 
         // Prefer pulling the remainder of the host info from the HttpPost instance
         if (target != null) {
