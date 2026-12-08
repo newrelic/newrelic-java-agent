@@ -82,7 +82,9 @@ final class OfferedGroups {
                 ianaNames.add(ianaName(name));
             }
         }
-        if (parameters != null && !offersTls13(parameters)) {
+        // A JDK without getNamedGroups has no hybrid group, so a hybrid in the property is a name it cannot use. JDK 17
+        // sends only x25519 for X25519MLKEM768,x25519. JDK 20+ reports configured groups its protocols cannot use.
+        if (source == SOURCE_SYSTEM_PROPERTY || (parameters != null && !offersTls13(parameters))) {
             removeTls13OnlyGroups(ianaNames);
         }
         CertificateAttributes.putIfPresent(connection, GROUPS, join(ianaNames));
@@ -95,7 +97,7 @@ final class OfferedGroups {
         return ianaName == null ? jdkName : ianaName;
     }
 
-    // JDK 20+ reports the configured groups, including hybrids, even when the protocols leave no way to use them.
+    // Hybrid groups exist only in TLS 1.3, and only on JDK 24 and newer.
     static void removeTls13OnlyGroups(List<String> ianaNames) {
         for (Iterator<String> it = ianaNames.iterator(); it.hasNext(); ) {
             String name = it.next();

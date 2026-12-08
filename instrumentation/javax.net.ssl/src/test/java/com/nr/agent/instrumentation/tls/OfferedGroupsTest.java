@@ -91,14 +91,16 @@ public class OfferedGroupsTest {
     }
 
     @Test
-    public void hybridGroupInPropertyIsReported() throws Exception {
-        System.setProperty(OfferedGroups.NAMED_GROUPS_PROPERTY, "x25519,X25519MLKEM768");
+    public void hybridGroupInPropertyIsNotReported() throws Exception {
+        // No JDK without SSLParameters#getNamedGroups supports ML-KEM. JDK 17 sends only x25519 for this value.
+        System.setProperty(OfferedGroups.NAMED_GROUPS_PROPERTY, "X25519MLKEM768,x25519,SecP256r1MLKEM768,secp256r1");
 
         Map<String, Object> connection = new HashMap<>();
         OfferedGroups.putAttributes(connection, null, jsseEngine());
 
-        assertEquals("x25519,X25519MLKEM768", connection.get("offeredGroups"));
-        assertEquals(true, connection.get("pqcHybridOffered"));
+        assertEquals("x25519,secp256r1", connection.get("offeredGroups"));
+        assertEquals("system_property", connection.get("offeredGroupsSource"));
+        assertEquals(false, connection.get("pqcHybridOffered"));
     }
 
     @Test
@@ -153,17 +155,35 @@ public class OfferedGroupsTest {
     }
 
     @Test
-    public void offeredGroupsAreCappedButHybridDetectionUsesEveryGroup() throws Exception {
-        StringBuilder names = new StringBuilder();
+    public void offeredGroupsAreCapped() throws Exception {
+        StringBuilder names = new StringBuilder("secp384r1");
         for (int i = 0; i < 1000; i++) {
-            names.append("x25519,");
+            names.append(",x25519");
         }
-        names.append("X25519MLKEM768");
         System.setProperty(OfferedGroups.NAMED_GROUPS_PROPERTY, names.toString());
 
         Map<String, Object> connection = new HashMap<>();
         OfferedGroups.putAttributes(connection, null, jsseEngine());
 
+        assertEquals(CertificateAttributes.MAX_STRING_LENGTH, ((String) connection.get("offeredGroups")).length());
+        assertEquals(false, connection.get("pqcHybridOffered"));
+    }
+
+    @Test
+    public void hybridDetectionUsesEveryGroupPastTheCap() throws Exception {
+        Assume.assumeTrue(TlsTestSupport.hasMethod("setNamedGroups", String[].class));
+        String[] names = new String[1001];
+        for (int i = 0; i < 1000; i++) {
+            names[i] = "group" + i; // setNamedGroups rejects duplicates
+        }
+        names[1000] = "X25519MLKEM768";
+        SSLParameters parameters = new SSLParameters();
+        SSLParameters.class.getMethod("setNamedGroups", String[].class).invoke(parameters, new Object[] { names });
+
+        Map<String, Object> connection = new HashMap<>();
+        OfferedGroups.putAttributes(connection, parameters, jsseEngine());
+
+        assertEquals("parameters", connection.get("offeredGroupsSource"));
         assertEquals(CertificateAttributes.MAX_STRING_LENGTH, ((String) connection.get("offeredGroups")).length());
         assertTrue("a hybrid group past the cap still counts", (Boolean) connection.get("pqcHybridOffered"));
     }
