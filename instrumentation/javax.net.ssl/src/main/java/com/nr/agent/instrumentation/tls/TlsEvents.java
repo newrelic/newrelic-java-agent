@@ -61,6 +61,7 @@ public final class TlsEvents {
     private static final ConcurrentLinkedQueue<Map<String, Object>> pendingCertificates = new ConcurrentLinkedQueue<>();
     private static final AtomicBoolean flushScheduled = new AtomicBoolean();
     private static final AtomicBoolean errorLogged = new AtomicBoolean();
+    private static final ThreadLocal<int[]> trustCheckDepth = new ThreadLocal<>();
 
     private TlsEvents() {
     }
@@ -88,6 +89,26 @@ public final class TlsEvents {
                 return false;
             }
             return true;
+        }
+    }
+
+    /**
+     * Marks the start of a woven {@code checkServerTrusted} on this thread. Returns whether it is the outermost one. A
+     * trust manager that wraps another woven one would otherwise record at the inner call, before its own verdict.
+     */
+    public static boolean enterTrustCheck() {
+        int[] depth = trustCheckDepth.get();
+        if (depth == null) {
+            depth = new int[1];
+            trustCheckDepth.set(depth);
+        }
+        return depth[0]++ == 0;
+    }
+
+    public static void exitTrustCheck() {
+        int[] depth = trustCheckDepth.get();
+        if (depth != null && --depth[0] <= 0) {
+            trustCheckDepth.remove();
         }
     }
 

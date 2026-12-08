@@ -45,7 +45,7 @@ public class TlsWeaveTest {
 
     @BeforeClass
     public static void startServer() throws Exception {
-        loader = new WeavedClassLoader(new HashSet<>(Arrays.asList(TrustingManager.class.getName(), RejectingManager.class.getName())));
+        loader = new WeavedClassLoader(new HashSet<>(Arrays.asList(TrustingManager.class.getName(), RejectingManager.class.getName(), DelegatingManager.class.getName())));
         certificate = TestCertificates.ecSelfSigned();
         server = new TlsTestSupport.Server(certificate, certificate.certificate);
     }
@@ -86,6 +86,36 @@ public class TlsWeaveTest {
     }
 
     @Test
+    public void delegatingWrapperRecordsOnce() throws Exception {
+        TlsTestSupport.handshake(server.port(), "TLSv1.2", wrapper(DelegatingManager.PASS_THROUGH));
+
+        assertEquals(1, TlsTestSupport.flushAndGet(TlsEvents.CONNECTION_EVENT).size());
+        assertEquals(1, TlsTestSupport.flushAndGet(TlsEvents.CERTIFICATE_EVENT).size());
+    }
+
+    @Test
+    public void wrapperThatPassesNoSocketToItsDelegateRecordsOnce() throws Exception {
+        TlsTestSupport.handshake(server.port(), "TLSv1.2", wrapper(DelegatingManager.NO_SOCKET));
+
+        List<Map<String, Object>> connections = TlsTestSupport.flushAndGet(TlsEvents.CONNECTION_EVENT);
+        assertEquals(1, connections.size());
+        assertEquals("localhost", connections.get(0).get("peerHostName"));
+        assertEquals(1, TlsTestSupport.flushAndGet(TlsEvents.CERTIFICATE_EVENT).size());
+    }
+
+    @Test
+    public void wrapperThatRejectsAfterItsDelegateAcceptsRecordsNothing() throws Exception {
+        try {
+            TlsTestSupport.handshake(server.port(), "TLSv1.2", wrapper(DelegatingManager.REJECT_AFTER));
+            fail("handshake with a rejected certificate should fail");
+        } catch (SSLHandshakeException expected) {
+        }
+
+        assertTrue(TlsTestSupport.flushAndGet(TlsEvents.CONNECTION_EVENT).isEmpty());
+        assertTrue(TlsTestSupport.flushAndGet(TlsEvents.CERTIFICATE_EVENT).isEmpty());
+    }
+
+    @Test
     public void rejectedChainIsNotRecorded() throws Exception {
         try {
             TlsTestSupport.handshake(server.port(), "TLSv1.2", woven(RejectingManager.class));
@@ -95,6 +125,12 @@ public class TlsWeaveTest {
 
         assertTrue(TlsTestSupport.flushAndGet(TlsEvents.CONNECTION_EVENT).isEmpty());
         assertTrue(TlsTestSupport.flushAndGet(TlsEvents.CERTIFICATE_EVENT).isEmpty());
+    }
+
+    private static X509ExtendedTrustManager wrapper(String behavior) throws Exception {
+        return (X509ExtendedTrustManager) loader.loadClass(DelegatingManager.class.getName())
+                .getConstructor(X509ExtendedTrustManager.class, String.class)
+                .newInstance(woven(TrustingManager.class), behavior);
     }
 
     private static X509ExtendedTrustManager woven(Class<?> trustManager) throws Exception {
@@ -141,6 +177,42 @@ public class TlsWeaveTest {
         @Override
         public void checkServerTrusted(X509Certificate[] chain, String authType, SSLEngine engine) throws CertificateException {
             throw new CertificateException("rejected");
+        }
+    }
+
+    /**
+     * Wraps another trust manager the way pinning and logging wrappers do, calling the woven delegate from inside its
+     * own woven method.
+     */
+    public static class DelegatingManager extends TrustingManager {
+        static final String PASS_THROUGH = "pass-through";
+        static final String NO_SOCKET = "no-socket";
+        static final String REJECT_AFTER = "reject-after";
+
+        private final X509ExtendedTrustManager delegate;
+        private final String behavior;
+
+        public DelegatingManager(X509ExtendedTrustManager delegate, String behavior) {
+            this.delegate = delegate;
+            this.behavior = behavior;
+        }
+
+        @Override
+        public void checkServerTrusted(X509Certificate[] chain, String authType, Socket socket) throws CertificateException {
+            delegate.checkServerTrusted(chain, authType, NO_SOCKET.equals(behavior) ? null : socket);
+            rejectIfRequested();
+        }
+
+        @Override
+        public void checkServerTrusted(X509Certificate[] chain, String authType, SSLEngine engine) throws CertificateException {
+            delegate.checkServerTrusted(chain, authType, NO_SOCKET.equals(behavior) ? null : engine);
+            rejectIfRequested();
+        }
+
+        private void rejectIfRequested() throws CertificateException {
+            if (REJECT_AFTER.equals(behavior)) {
+                throw new CertificateException("pinning failed");
+            }
         }
     }
 }

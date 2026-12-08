@@ -20,12 +20,26 @@ import java.security.cert.X509Certificate;
 public abstract class X509ExtendedTrustManager_Instrumentation {
 
     public void checkServerTrusted(X509Certificate[] chain, String authType, Socket socket) throws CertificateException {
-        Weaver.callOriginal();
-        TlsEvents.recordTrustedServer(socket, chain);
+        boolean outermost = TlsEvents.enterTrustCheck();
+        try {
+            Weaver.callOriginal();
+        } finally {
+            TlsEvents.exitTrustCheck();
+        }
+        if (outermost) {
+            TlsEvents.recordTrustedServer(socket, chain);
+        }
     }
 
     public void checkServerTrusted(X509Certificate[] chain, String authType, SSLEngine engine) throws CertificateException {
-        Weaver.callOriginal();
-        TlsEvents.recordTrustedServer(engine, chain);
+        boolean outermost = TlsEvents.enterTrustCheck();
+        try {
+            Weaver.callOriginal();
+        } finally {
+            TlsEvents.exitTrustCheck();
+        }
+        if (outermost) {
+            TlsEvents.recordTrustedServer(engine, chain);
+        }
     }
 }
