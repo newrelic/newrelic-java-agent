@@ -25,7 +25,6 @@ import java.util.Map;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -259,23 +258,6 @@ public class TlsEventsTest {
         assertEquals("parameters", connection.get("offeredGroupsSource"));
         assertEquals(false, connection.get("pqcHybridOffered"));
         assertFalse(String.valueOf(connection.get("offeredGroups")).toUpperCase().contains("MLKEM"));
-    }
-
-    @Test
-    public void flushThreadDoesNotPinTheCreatorsClassLoader() {
-        ClassLoader previous = Thread.currentThread().getContextClassLoader();
-        Thread.currentThread().setContextClassLoader(new java.net.URLClassLoader(new java.net.URL[0]));
-        try {
-            Thread thread = TlsEvents.flushThread(new Runnable() {
-                @Override
-                public void run() {
-                }
-            });
-            assertNull(thread.getContextClassLoader());
-            assertTrue(thread.isDaemon());
-        } finally {
-            Thread.currentThread().setContextClassLoader(previous);
-        }
     }
 
     @Test

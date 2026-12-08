@@ -59,7 +59,7 @@ public final class TlsEvents {
     static final AtomicReference<Window> window = new AtomicReference<>(new Window(System.currentTimeMillis()));
     private static final ConcurrentLinkedQueue<Map<String, Object>> pendingConnections = new ConcurrentLinkedQueue<>();
     private static final ConcurrentLinkedQueue<Map<String, Object>> pendingCertificates = new ConcurrentLinkedQueue<>();
-    private static final AtomicBoolean flushScheduled = new AtomicBoolean();
+    static final AtomicBoolean flushScheduled = new AtomicBoolean();
     private static final AtomicBoolean errorLogged = new AtomicBoolean();
     private static final ThreadLocal<int[]> trustCheckDepth = new ThreadLocal<>();
 
@@ -331,21 +331,38 @@ public final class TlsEvents {
         return defaultValue;
     }
 
-    private static void scheduleFlush() {
+    // The sampler runs on the agent's own sampler thread. Registering the hook there, instead of on the application
+    // thread that recorded the first event, keeps the hook thread from inheriting that thread's context class loader,
+    // access control context and inheritable thread locals, any of which would keep a web application's class loader
+    // reachable until the JVM exits. The first run is FLUSH_SECONDS after the first event, so a JVM that exits sooner
+    // does not flush the events it buffered.
+    static void scheduleFlush() {
         if (flushScheduled.compareAndSet(false, true)) {
-            Runnable flush = new Runnable() {
-                @Override
-                public void run() {
-                    flush();
-                }
-            };
-            Runtime.getRuntime().addShutdownHook(flushThread(flush));
-            AgentBridge.privateApi.addSampler(flush, FLUSH_SECONDS, TimeUnit.SECONDS);
+            AgentBridge.privateApi.addSampler(new FlushSampler(), FLUSH_SECONDS, TimeUnit.SECONDS);
         }
     }
 
-    // The hook lives until the JVM exits and inherits its creator's context class loader, which on an application
-    // server is a webapp loader that would then never be collected.
+    static final class FlushSampler implements Runnable {
+        private final AtomicBoolean hookRegistered = new AtomicBoolean();
+        volatile Thread hook;
+
+        @Override
+        public void run() {
+            if (hookRegistered.compareAndSet(false, true)) {
+                try {
+                    Thread thread = flushThread(this);
+                    Runtime.getRuntime().addShutdownHook(thread);
+                    hook = thread;
+                } catch (Throwable t) {
+                    logOnce(t);
+                }
+            }
+            flush();
+        }
+    }
+
+    // A null context class loader does not stop a thread from holding its creator's class loader, since an unstarted
+    // Thread also keeps the creator's access control context. This runs on an agent thread, so there is none to hold.
     static Thread flushThread(Runnable flush) {
         Thread thread = new Thread(flush, "New Relic TLS Events Flush");
         thread.setContextClassLoader(null);
