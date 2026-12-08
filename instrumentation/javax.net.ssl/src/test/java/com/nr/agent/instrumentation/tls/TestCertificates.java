@@ -31,6 +31,7 @@ final class TestCertificates {
 
     static final String RSA_ROOT_SUBJECT = "CN=Test RSA Root+UID=root-01,OU=Plateforme Z\u00fcrich,O=Example Corp,L=Portland,ST=Oregon,C=US";
     static final String RSA_LEAF_SUBJECT = "CN=localhost,O=Example Corp";
+    static final String ORGANIZATION_IDENTIFIER_SUBJECT = "CN=localhost,2.5.4.97=VATDE-1,O=Example Corp";
     static final String EC_SUBJECT = "CN=localhost,OU=EC,O=Example Corp";
     static final BigInteger ROOT_SERIAL = BigInteger.valueOf(0x0abc);
     static final long NOT_AFTER_MILLIS = System.currentTimeMillis() / 1000 * 1000 + TimeUnit.DAYS.toMillis(30);
@@ -76,8 +77,12 @@ final class TestCertificates {
     }
 
     static Issued ecSelfSigned() throws Exception {
+        return ecSelfSigned(EC_SUBJECT);
+    }
+
+    static Issued ecSelfSigned(String subject) throws Exception {
         KeyPair keyPair = ecP384();
-        return new Issued(keyPair, issue(EC_SUBJECT, BigInteger.valueOf(0x7f00), keyPair, EC_SUBJECT, keyPair.getPrivate(), false, false));
+        return new Issued(keyPair, issue(subject, BigInteger.valueOf(0x7f00), keyPair, subject, keyPair.getPrivate(), false, false));
     }
 
     private static X509Certificate issue(String subject, BigInteger serial, KeyPair subjectKeys, String issuer,
@@ -143,6 +148,9 @@ final class TestCertificates {
             return "2.5.4.11";
         } else if ("UID".equals(type)) {
             return "0.9.2342.19200300.100.1.1";
+        }
+        if (type.matches("\\d+(\\.\\d+)+")) {
+            return type;
         }
         throw new IllegalArgumentException(type);
     }

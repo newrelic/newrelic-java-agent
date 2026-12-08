@@ -9,6 +9,8 @@ package com.nr.agent.instrumentation.tls;
 
 import org.junit.Test;
 
+import javax.security.auth.x500.X500Principal;
+
 import java.security.KeyPairGenerator;
 import java.io.InputStream;
 import java.security.PublicKey;
@@ -31,6 +33,40 @@ public class CertificateAttributesTest {
         }
         assertEquals("OU=Dept+CN=localhost,O=Caf\u00e9,emailAddress=a@x.test,C=US",
                 CertificateAttributes.name(certificate.getSubjectX500Principal()));
+    }
+
+    @Test
+    public void unnamedAttributeInACertificateIsWrittenAsOidAndValue() throws Exception {
+        X509Certificate certificate = TestCertificates.ecSelfSigned(TestCertificates.ORGANIZATION_IDENTIFIER_SUBJECT).certificate;
+
+        assertEquals("CN=localhost,2.5.4.97=VATDE-1,O=Example Corp", CertificateAttributes.name(certificate.getSubjectX500Principal()));
+    }
+
+    @Test
+    public void unnamedAttributesDecodeEveryDirectoryStringType() {
+        assertEquals("CN=a,2.5.4.97=VATDE-1", name("CN=a,2.5.4.97=#130756415444452d31"));
+        assertEquals("2.5.4.97=Caf\u00e9", name("2.5.4.97=#0c05436166c3a9"));
+        assertEquals("2.5.4.97=ab", name("2.5.4.97=#16026162"));
+        assertEquals("2.5.4.97=caf\u00e9", name("2.5.4.97=#1404636166e9"));
+        assertEquals("2.5.4.97=A\u00e9", name("2.5.4.97=#1e04004100e9"));
+        assertEquals("2.5.4.97=A\u00e9", name("2.5.4.97=#1c0800000041000000e9"));
+    }
+
+    @Test
+    public void decodedValuesAreEscapedAndFollowedByTheNextAttribute() {
+        assertEquals("2.5.4.97=a\\, b\\+c,CN=x", name("2.5.4.97=#0c06612c20622b63,CN=x"));
+        assertEquals("2.5.4.97=\\ lead,CN=x", name("2.5.4.97=#0c05206c656164,CN=x"));
+        assertEquals("2.5.4.97=\\#hash\\ ,CN=x", name("2.5.4.97=#0c06236861736820,CN=x"));
+    }
+
+    @Test
+    public void unnamedAttributeThatIsNotAStringKeepsTheHexForm() {
+        assertEquals("CN=a,2.5.4.97=#020101", name("CN=a,2.5.4.97=#020101"));
+        assertEquals("2.5.4.97=#0101ff", name("2.5.4.97=#0101ff"));
+    }
+
+    private static String name(String rfc2253) {
+        return CertificateAttributes.name(new X500Principal(rfc2253));
     }
 
     @Test
