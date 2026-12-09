@@ -1,0 +1,38 @@
+# Verifies that source files added by a PR carry a copyright header dated to the current year.
+
+name: Check Copyright Headers on PR
+
+permissions:
+  contents: read
+
+on:
+  pull_request:
+    branches: [ main ]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check-copyright-headers:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # pin@v6
+        with:
+          fetch-depth: 0 # full history so the merge-base with the base branch can be computed
+
+      - name: List net-new source files
+        id: list-new-files
+        run: |
+          # Filter the diff for additions only (A). 
+          git diff --name-only --diff-filter=A "origin/${{ github.base_ref }}...HEAD" -- \
+            '*.java' '*.scala' '*.kt' '*.groovy' \
+            | grep -Ev '(^|/)(build|generated)/' > "$RUNNER_TEMP/new-files.txt" || true
+          count=$(wc -l < "$RUNNER_TEMP/new-files.txt" | tr -d ' ')
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          echo "Found $count newly added source file(s):"
+          cat "$RUNNER_TEMP/new-files.txt"
+
+      - name: Check copyright headers
+        if: steps.list-new-files.outputs.count != '0'
+        run: .github/scripts/check-copyright-headers.sh "$RUNNER_TEMP/new-files.txt"
