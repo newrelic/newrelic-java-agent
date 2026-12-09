@@ -87,6 +87,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 @Category(RequiresFork.class)
 public class DefaultTracerTest {
@@ -1305,4 +1306,35 @@ public class DefaultTracerTest {
         }
     }
 
+    @Test
+    public void setSpanId_setsTheGuidBeforeItIsRead() {
+        Transaction transaction = Transaction.getTransaction();
+        ClassMethodSignature sig = new ClassMethodSignature("java.lang.String", "valueof", "(J)Ljava/lang/String;");
+        DefaultTracer tracer = new DefaultTracer(transaction, sig, "12345");
+
+        assertTrue(tracer.setSpanId("b7ad6b7169203331"));
+        assertEquals("b7ad6b7169203331", tracer.getGuid());
+        assertEquals("b7ad6b7169203331", tracer.getSpanId());
+    }
+
+    @Test
+    public void setSpanId_doesNotChangeAGuidThatWasAlreadyRead() {
+        Transaction transaction = Transaction.getTransaction();
+        ClassMethodSignature sig = new ClassMethodSignature("java.lang.String", "valueof", "(J)Ljava/lang/String;");
+        DefaultTracer tracer = new DefaultTracer(transaction, sig, "12345");
+        String existing = tracer.getGuid();
+
+        assertFalse(tracer.setSpanId("b7ad6b7169203331"));
+        assertEquals(existing, tracer.getGuid());
+    }
+
+    @Test
+    public void setSpanId_ignoresNull() {
+        Transaction transaction = Transaction.getTransaction();
+        ClassMethodSignature sig = new ClassMethodSignature("java.lang.String", "valueof", "(J)Ljava/lang/String;");
+        DefaultTracer tracer = new DefaultTracer(transaction, sig, "12345");
+
+        assertFalse(tracer.setSpanId(null));
+        assertNotNull(tracer.getGuid());
+    }
 }

@@ -680,4 +680,30 @@ public class TransactionApiImplTest {
         when(serviceManager.getConfigService().getDefaultAgentConfig()).thenReturn(AgentConfigImpl.createAgentConfig(null));
         ServiceFactory.setServiceManager(serviceManager);
     }
+
+    @Test
+    public void setTraceId_withActiveTxn_adoptsTheTraceId() {
+        TransactionApiImpl transactionApi = new TransactionApiImpl();
+        Transaction mockTxn = mock(Transaction.class);
+        com.newrelic.agent.tracing.SpanProxy spanProxy = new com.newrelic.agent.tracing.SpanProxy();
+        when(mockTxn.getSpanProxy()).thenReturn(spanProxy);
+
+        try (MockedStatic<com.newrelic.agent.Transaction> mockStaticTxn = mockStatic(com.newrelic.agent.Transaction.class)) {
+            mockStaticTxn.when(() -> com.newrelic.agent.Transaction.getTransaction(false)).thenReturn(mockTxn);
+            assertTrue(transactionApi.setTraceId("abc123"));
+            assertEquals("abc123", spanProxy.getTraceId());
+            assertFalse(transactionApi.setTraceId("other"));
+            assertEquals("abc123", spanProxy.getTraceId());
+        }
+    }
+
+    @Test
+    public void setTraceId_withNoTxn_returnsFalse() {
+        TransactionApiImpl transactionApi = new TransactionApiImpl();
+
+        try (MockedStatic<com.newrelic.agent.Transaction> mockStaticTxn = mockStatic(com.newrelic.agent.Transaction.class)) {
+            mockStaticTxn.when(() -> com.newrelic.agent.Transaction.getTransaction(false)).thenReturn(null);
+            assertFalse(transactionApi.setTraceId("abc123"));
+        }
+    }
 }

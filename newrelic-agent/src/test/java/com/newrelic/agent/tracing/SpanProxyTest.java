@@ -22,6 +22,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
@@ -114,5 +115,36 @@ public class SpanProxyTest {
         assertNotNull(result);
         assertEquals(dtTraceId, spanProxy.getTraceId());
         assertNotEquals(result, spanProxy.getTraceId());
+    }
+
+    @Test
+    public void setTraceIdIfAbsent_adoptsTheIdWhenNoneExists() {
+        SpanProxy spanProxy = new SpanProxy();
+        assertTrue(spanProxy.setTraceIdIfAbsent("abc123"));
+        assertEquals("abc123", spanProxy.getTraceId());
+        assertEquals("abc123", spanProxy.getOrCreateTraceId());
+    }
+
+    @Test
+    public void setTraceIdIfAbsent_keepsAnExistingId() {
+        SpanProxy spanProxy = new SpanProxy();
+        String existing = spanProxy.getOrCreateTraceId();
+        assertFalse(spanProxy.setTraceIdIfAbsent("abc123"));
+        assertEquals(existing, spanProxy.getTraceId());
+    }
+
+    @Test
+    public void setTraceIdIfAbsent_ignoresNull() {
+        SpanProxy spanProxy = new SpanProxy();
+        assertFalse(spanProxy.setTraceIdIfAbsent(null));
+        assertNull(spanProxy.getTraceId());
+    }
+
+    @Test
+    public void setTraceIdIfAbsent_onlyTheFirstCallWins() {
+        SpanProxy spanProxy = new SpanProxy();
+        assertTrue(spanProxy.setTraceIdIfAbsent("first"));
+        assertFalse(spanProxy.setTraceIdIfAbsent("second"));
+        assertEquals("first", spanProxy.getTraceId());
     }
 }
