@@ -24,6 +24,16 @@ public interface TracedMethod extends com.newrelic.api.agent.TracedMethod {
         return "0000000000000000";
     }
 
+    /**
+     * Sets this traced method's span id before it has been read. Used by the New Relic OpenTelemetry distro so that a
+     * tracer started for an OpenTelemetry span carries the span's own id.
+     *
+     * @return true if the span id was set
+     */
+    default boolean setSpanId(String spanId) {
+        return false;
+    }
+
     default String getSpanId() {
         return "0000000000000000";
     }

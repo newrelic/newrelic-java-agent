@@ -509,6 +509,12 @@ public class TransactionApiImpl implements com.newrelic.agent.bridge.Transaction
     }
 
     @Override
+    public boolean setTraceId(String traceId) {
+        Transaction tx = getTransactionIfExists();
+        return tx != null && tx.getSpanProxy().setTraceIdIfAbsent(traceId);
+    }
+
+    @Override
     public void expireAllTokens() {
         Transaction tx = getTransactionIfExists();
         if (null != tx) {

@@ -42,6 +42,16 @@ public class SpanProxy {
         return traceId.get();
     }
 
+    /**
+     * Adopts a trace id created elsewhere (for example by an OpenTelemetry span) so that this transaction and that
+     * span share one trace. Has no effect once a trace id exists, because it may already have been sent downstream.
+     *
+     * @return true if the id was adopted
+     */
+    public boolean setTraceIdIfAbsent(String id) {
+        return id != null && traceId.compareAndSet(null, id);
+    }
+
 
     public DistributedTracePayload createDistributedTracePayload(Float priority, String guid, String txnId) {
         try {

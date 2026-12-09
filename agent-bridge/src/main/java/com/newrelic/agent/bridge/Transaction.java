@@ -336,4 +336,14 @@ public interface Transaction extends com.newrelic.api.agent.Transaction {
 
     void setTransportType(TransportType transportType);
 
+    /**
+     * Adopts the given trace id for this transaction if it has none yet. Used by the New Relic OpenTelemetry distro so
+     * that a transaction started from an OpenTelemetry span shares the span's trace.
+     *
+     * @return true if the trace id was adopted
+     */
+    default boolean setTraceId(String traceId) {
+        return false;
+    }
+
 }

@@ -201,6 +201,15 @@ public class DefaultTracer extends AbstractTracer {
     }
 
     @Override
+    public boolean setSpanId(String spanId) {
+        if (this.guid == null && spanId != null) {
+            this.guid = spanId;
+            return true;
+        }
+        return false;
+    }
+
+    @Override
     public String getGuid() {
         if (this.guid == null) {
             this.guid = TransactionGuidFactory.generate16CharGuid();
