@@ -706,4 +706,52 @@ public class TransactionApiImplTest {
             assertFalse(transactionApi.setTraceId("abc123"));
         }
     }
+
+    @Test
+    public void startSegmentWithParentAndSpanId_passesThemToTheTransaction() {
+        TransactionApiImpl transactionApi = new TransactionApiImpl();
+        Transaction mockTxn = mock(Transaction.class);
+        com.newrelic.agent.Segment parent = mock(com.newrelic.agent.Segment.class);
+        com.newrelic.agent.Segment created = mock(com.newrelic.agent.Segment.class);
+        when(mockTxn.startSegment("cat", "name", parent, "b7ad6b7169203331")).thenReturn(created);
+
+        try (MockedStatic<com.newrelic.agent.Transaction> mockStaticTxn = mockStatic(com.newrelic.agent.Transaction.class)) {
+            mockStaticTxn.when(() -> com.newrelic.agent.Transaction.getTransaction(false)).thenReturn(mockTxn);
+            assertEquals(created, transactionApi.startSegment("cat", "name", parent, "b7ad6b7169203331"));
+        }
+    }
+
+    @Test
+    public void startSegmentWithParentAndSpanId_defaultsEmptyCategoryAndName() {
+        TransactionApiImpl transactionApi = new TransactionApiImpl();
+        Transaction mockTxn = mock(Transaction.class);
+        com.newrelic.agent.Segment created = mock(com.newrelic.agent.Segment.class);
+        when(mockTxn.startSegment(MetricNames.CUSTOM, com.newrelic.agent.Segment.UNNAMED_SEGMENT, null, "id")).thenReturn(created);
+
+        try (MockedStatic<com.newrelic.agent.Transaction> mockStaticTxn = mockStatic(com.newrelic.agent.Transaction.class)) {
+            mockStaticTxn.when(() -> com.newrelic.agent.Transaction.getTransaction(false)).thenReturn(mockTxn);
+            assertEquals(created, transactionApi.startSegment("", null, null, "id"));
+        }
+    }
+
+    @Test
+    public void startSegmentWithParentAndSpanId_returnsNoOpWhenNoSegmentCouldStart() {
+        TransactionApiImpl transactionApi = new TransactionApiImpl();
+        Transaction mockTxn = mock(Transaction.class);
+
+        try (MockedStatic<com.newrelic.agent.Transaction> mockStaticTxn = mockStatic(com.newrelic.agent.Transaction.class)) {
+            mockStaticTxn.when(() -> com.newrelic.agent.Transaction.getTransaction(false)).thenReturn(mockTxn);
+            assertEquals(com.newrelic.agent.bridge.NoOpSegment.INSTANCE, transactionApi.startSegment("cat", "name", null, "id"));
+        }
+    }
+
+    @Test
+    public void startSegmentWithParentAndSpanId_returnsNoOpWithNoTxn() {
+        TransactionApiImpl transactionApi = new TransactionApiImpl();
+
+        try (MockedStatic<com.newrelic.agent.Transaction> mockStaticTxn = mockStatic(com.newrelic.agent.Transaction.class)) {
+            mockStaticTxn.when(() -> com.newrelic.agent.Transaction.getTransaction(false)).thenReturn(null);
+            assertEquals(com.newrelic.agent.bridge.NoOpSegment.INSTANCE, transactionApi.startSegment("cat", "name", null, "id"));
+        }
+    }
 }

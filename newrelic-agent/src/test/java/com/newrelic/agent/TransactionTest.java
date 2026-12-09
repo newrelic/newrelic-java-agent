@@ -2072,4 +2072,88 @@ public class TransactionTest {
             }
         };
     }
+
+    private Transaction startTransactionWithRootTracer(BasicRequestRootTracer[] rootOut) throws Exception {
+        createServiceManager(createConfigMap());
+        Transaction.clearTransaction();
+        Transaction tx = Transaction.getTransaction();
+        BasicRequestRootTracer rootTracer = (BasicRequestRootTracer) createDispatcherTracer(true);
+        tx.getTransactionActivity().tracerStarted(rootTracer);
+        rootOut[0] = rootTracer;
+        return tx;
+    }
+
+    @Test
+    public void startSegment_withSpanId_usesItAsTheSegmentsGuid() throws Exception {
+        BasicRequestRootTracer[] root = new BasicRequestRootTracer[1];
+        Transaction tx = startTransactionWithRootTracer(root);
+
+        Segment segment = tx.startSegment(MetricNames.CUSTOM, "work", null, "b7ad6b7169203331");
+
+        assertNotNull(segment);
+        assertEquals("b7ad6b7169203331", segment.getTracer().getGuid());
+        segment.end();
+        finishTransaction(tx, root[0]);
+    }
+
+    @Test
+    public void startSegment_withoutSpanId_generatesAGuid() throws Exception {
+        BasicRequestRootTracer[] root = new BasicRequestRootTracer[1];
+        Transaction tx = startTransactionWithRootTracer(root);
+
+        Segment segment = tx.startSegment(MetricNames.CUSTOM, "work");
+
+        assertNotNull(segment);
+        assertNotNull(segment.getTracer().getGuid());
+        segment.end();
+        finishTransaction(tx, root[0]);
+    }
+
+    @Test
+    public void startSegment_withoutParent_isNestedUnderTheThreadsLastTracer() throws Exception {
+        BasicRequestRootTracer[] root = new BasicRequestRootTracer[1];
+        Transaction tx = startTransactionWithRootTracer(root);
+
+        Segment segment = tx.startSegment(MetricNames.CUSTOM, "work", null, null);
+
+        assertSame(root[0], segment.getTracer().getParentTracer());
+        segment.end();
+        finishTransaction(tx, root[0]);
+    }
+
+    @Test
+    public void startSegment_withParentSegment_isNestedUnderThatSegment() throws Exception {
+        BasicRequestRootTracer[] root = new BasicRequestRootTracer[1];
+        Transaction tx = startTransactionWithRootTracer(root);
+
+        Segment parent = tx.startSegment(MetricNames.CUSTOM, "parent", null, null);
+        Segment child = tx.startSegment(MetricNames.CUSTOM, "child", parent, null);
+
+        assertSame(parent.getTracer(), child.getTracer().getParentTracer());
+        child.end();
+        parent.end();
+        finishTransaction(tx, root[0]);
+    }
+
+    @Test
+    public void startSegment_withAParentThatIsNotACoreSegment_fallsBackToTheLastTracer() throws Exception {
+        BasicRequestRootTracer[] root = new BasicRequestRootTracer[1];
+        Transaction tx = startTransactionWithRootTracer(root);
+
+        Segment segment = tx.startSegment(MetricNames.CUSTOM, "work", com.newrelic.agent.bridge.NoOpSegment.INSTANCE, null);
+
+        assertNotNull(segment);
+        assertSame(root[0], segment.getTracer().getParentTracer());
+        segment.end();
+        finishTransaction(tx, root[0]);
+    }
+
+    @Test
+    public void startSegment_withNoTracerOnTheThread_returnsNull() throws Exception {
+        createServiceManager(createConfigMap());
+        Transaction.clearTransaction();
+        Transaction tx = Transaction.getTransaction();
+
+        assertNull(tx.startSegment(MetricNames.CUSTOM, "work", null, "b7ad6b7169203331"));
+    }
 }
