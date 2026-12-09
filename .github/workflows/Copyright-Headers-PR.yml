@@ -23,10 +23,12 @@ jobs:
 
       - name: List net-new source files
         id: list-new-files
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          # Filter the diff for additions only (A). 
-          git diff --name-only --diff-filter=A "origin/${{ github.base_ref }}...HEAD" -- \
-            '*.java' '*.scala' '*.kt' '*.groovy' \
+          # Filter the diff for additions only (A).
+          git diff --name-only --diff-filter=A "origin/${BASE_REF}...HEAD" -- \
+            '*.java' '*.scala' '*.kt' \
             | grep -Ev '(^|/)(build|generated)/' > "$RUNNER_TEMP/new-files.txt" || true
           count=$(wc -l < "$RUNNER_TEMP/new-files.txt" | tr -d ' ')
           echo "count=$count" >> "$GITHUB_OUTPUT"

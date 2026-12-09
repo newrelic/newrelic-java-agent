@@ -21,7 +21,8 @@ while IFS= read -r file; do
     continue
   fi
   checked=$((checked + 1))
-  if head -n "${header_lines}" "${file}" | grep -q "${pattern}"; then
+  header="$(head -n "${header_lines}" "${file}")"
+  if grep -q "${pattern}" <<<"${header}"; then
     echo "OK       ${file}"
   else
     failures=$((failures + 1))
