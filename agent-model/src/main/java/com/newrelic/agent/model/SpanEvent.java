@@ -36,6 +36,8 @@ public class SpanEvent extends AnalyticsEvent implements JSONStreamAware {
     // this is the list of attributes used for entity synthesis on the backend
     // when doing partial granularity tracing these attrs should be kept on spans for that purpose
     // all other agent attrs (and custom attributes) will be removed
+
+    //TMP COMMIT FOR COPYRIGHT HEADER FLOW
     public final static Set<String> ENTITY_SYNTHESIS_ATTRS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
             "cloud.account.id",
             "cloud.platform",
