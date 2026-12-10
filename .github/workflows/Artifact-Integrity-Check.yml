@@ -19,12 +19,11 @@ permissions:
   contents: read
 
 on:
-  # Schedules are off while the check is tested by hand. To enable them, uncomment the block and keep the two crons in
-  # step with QUICK_AUDIT_SCHEDULE and FULL_AUDIT_SCHEDULE below (and the run-name above): the schedule that fired
-  # selects the mode.
-  # schedule:
-  #   - cron: '*/15 * * * *'
-  #   - cron: '17 5,17 * * *'
+  # Keep the two crons in step with QUICK_AUDIT_SCHEDULE and FULL_AUDIT_SCHEDULE below (and the run-name above): the
+  # schedule that fired selects the mode.
+  schedule:
+    - cron: '*/15 * * * *'
+    - cron: '17 5,17 * * *'
   workflow_dispatch:
     inputs:
       mode:

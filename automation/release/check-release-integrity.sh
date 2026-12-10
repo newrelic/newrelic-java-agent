@@ -13,7 +13,7 @@
 # The full check downloads the Maven files from Maven Central and verifies them with verify-release-artifacts.sh (hash,
 # Sigstore bundle, PGP signature, provenance attestation). It then downloads every object in the S3 versioned folder,
 # and in the current folder if this is the highest version in the bucket, from both the bucket and the CDN, and compares
-# each with the signed SHA256SUMS. Files that are only signed inside a zip are compared with the entry in the verified zip.
+# each with the signed SHA256SUMS. Files with no signature of their own that are copies of a file inside a signed zip are compared with that entry of the verified zip.
 #
 # The download site's index.html pages aren't in the signed SHA256SUMS and are skipped by the checks above. Instead, both
 # tiers fetch the index page of the versioned folder and of the current folder from the bucket and the CDN (a page that isn't
@@ -26,7 +26,8 @@
 #   MISMATCH      evidence of tampering: a hash, signature, certificate claim or the release tag doesn't match
 #   MISSING       something expected isn't published (yet). The caller decides how long to allow
 #   ANOMALY       something unusual that couldn't be settled by hashing it: an unexpected file, a CDN copy that differs
-#                 while it may still be a cached older one, or a release commit that isn't on main
+#                 while it may still be a cached older one, or a release commit that isn't on the default branch or a
+#                 protected release branch
 #   NOTE          something unusual (an S3 object modified well after its release was copied) that was hashed on the
 #                 bucket and the CDN and found to match the signed SHA256SUMS. Informational only
 #   CHECK_FAILED  the check couldn't run (network error, tool failure). Says nothing about the artifacts
@@ -267,16 +268,58 @@ establish_baseline() {
     record MISMATCH github tag "${RELEASE_TAG} points at ${TAG_COMMIT:0:12}, but the release was built from ${CERT_COMMIT:0:12}"
   fi
 
-  # The commit the release was built from should be on main.
-  STATUS=$(retry gh api "repos/${REPOSITORY}/compare/main...${CERT_COMMIT}" --jq .status 2> /dev/null)
-  case "${STATUS}" in
-    identical|behind) record OK github commit "${CERT_COMMIT:0:12} is on main" ;;
-    "") record CHECK_FAILED github commit "couldn't compare ${CERT_COMMIT:0:12} with main" ;;
-    # Releases from a maintenance branch legitimately aren't on main, so this is a warning. The signed certificate,
-    # the environment claim and the tag check carry the weight.
-    *) record ANOMALY github commit "${CERT_COMMIT:0:12} isn't on main (status: ${STATUS}). Expected for a maintenance-branch release" ;;
-  esac
+  check_release_commit_branch "${CERT_COMMIT}"
   return 0
+}
+
+# The commit the release was built from should be in the default branch, or in a protected release branch (a point
+# release with cherry-picked commits).
+check_release_commit_branch() {
+  local COMMIT=$1 DEFAULT_BRANCH STATUS RELEASE_BRANCH FOUND
+  DEFAULT_BRANCH=$(retry gh api "repos/${REPOSITORY}" --jq .default_branch 2> /dev/null)
+  if [ -z "${DEFAULT_BRANCH}" ]; then
+    record CHECK_FAILED github commit "couldn't read the default branch of ${REPOSITORY}"
+    return
+  fi
+  STATUS=$(retry gh api "repos/${REPOSITORY}/compare/${DEFAULT_BRANCH}...${COMMIT}" --jq .status 2> /dev/null)
+  case "${STATUS}" in
+    identical|behind) record OK github commit "${COMMIT:0:12} is on ${DEFAULT_BRANCH}"; return ;;
+    "") record CHECK_FAILED github commit "couldn't compare ${COMMIT:0:12} with ${DEFAULT_BRANCH}"; return ;;
+  esac
+
+  RELEASE_BRANCH=$(find_release_branch "${COMMIT}")
+  FOUND=$?
+  case ${FOUND} in
+    0) record OK github commit "${COMMIT:0:12} isn't on ${DEFAULT_BRANCH}, but is on the protected release branch ${RELEASE_BRANCH}" ;;
+    2) record CHECK_FAILED github commit "${COMMIT:0:12} isn't on ${DEFAULT_BRANCH}, and the release branches couldn't be read" ;;
+    # The signed certificate, the environment claim and the tag check carry the weight, so this is a warning.
+    *)
+      if [ ${#RELEASE_BRANCH_PATTERNS[@]} -gt 0 ]; then
+        record ANOMALY github commit "${COMMIT:0:12} isn't on ${DEFAULT_BRANCH} (status: ${STATUS}) or on a protected branch matching RELEASE_BRANCH_PATTERNS. Expected only for a release built from an unprotected branch"
+      else
+        record ANOMALY github commit "${COMMIT:0:12} isn't on ${DEFAULT_BRANCH} (status: ${STATUS}), and RELEASE_BRANCH_PATTERNS is empty. Expected for a release built from another branch"
+      fi ;;
+  esac
+}
+
+# Prints the first protected branch matching RELEASE_BRANCH_PATTERNS whose history contains the commit $1. Returns 0 if
+# there is one, 1 if there isn't, 2 if GitHub couldn't be read.
+find_release_branch() {
+  local BRANCHES BRANCH PATTERN STATUS
+  [ ${#RELEASE_BRANCH_PATTERNS[@]} -gt 0 ] || return 1
+  BRANCHES=$(retry gh api --paginate "repos/${REPOSITORY}/branches?protected=true&per_page=100" --jq '.[].name' 2> /dev/null) || return 2
+  while read -r BRANCH; do
+    [ -n "${BRANCH}" ] || continue
+    for PATTERN in "${RELEASE_BRANCH_PATTERNS[@]}"; do
+      [[ "${BRANCH}" =~ ${PATTERN} ]] || continue
+      STATUS=$(retry gh api "repos/${REPOSITORY}/compare/${BRANCH}...$1" --jq .status 2> /dev/null) || return 2
+      case "${STATUS}" in
+        identical|behind) echo "${BRANCH}"; return 0 ;;
+      esac
+      break
+    done
+  done <<< "${BRANCHES}"
+  return 1
 }
 
 # Prints the SHA-256 that the signed SHA256SUMS lists for a file name.
@@ -494,7 +537,7 @@ sha256_of() {
   fi
 }
 
-# Hashes of the ARCHIVE_ENTRIES (files signed only as part of a zip), one file per published name in
+# Hashes of the ARCHIVE_ENTRIES (unsigned files that are copies of a file inside a signed zip), one file per published name in
 # ${WORK_DIR}/extracted. A name has no file until the Maven zip it comes from has been verified.
 extracted_hash() {
   cat "${WORK_DIR}/extracted/$1" 2> /dev/null
@@ -603,7 +646,7 @@ check_maven_full() {
       || record CHECK_FAILED maven "${NAME}" "verification gave no verdict for this file (see ${VERIFY_LOG})"
   done
 
-  # Files that are only served on their own (not signed by themselves) are anchored by the verified zip they were packed in.
+  # Files that are published on their own have no signature, so the verified zip they were copied from is their anchor.
   for ENTRY in "${ARCHIVE_ENTRIES[@]}"; do
     IFS='|' read -r _ ZIP_NAME _ <<< "${ENTRY}"
     ZIP_NAME=$(expand "${ZIP_NAME}")

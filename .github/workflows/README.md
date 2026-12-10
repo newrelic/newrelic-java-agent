@@ -277,11 +277,11 @@ The alerts use the Slack webhooks in the `release-integrity-alerts` environment:
 #### Triggers
 
 - Manually.
-- Every 15 minutes (`quick-audit`) and twice a day (`full-audit`). The schedules are commented out in the workflow while the check is tested by hand.
+- Every 15 minutes (`quick-audit`) and twice a day (`full-audit`).
 
 #### Using it in another repository
 
-Everything specific to this project is in `automation/release/release-integrity.conf`: the release tag pattern, the first release with a signed `SHA256SUMS`, the signing workflow file and GitHub environment, the Maven group and files, the files that are only signed inside a zip, and the optional S3 download site. To adopt the check, copy these files and edit only that one:
+Everything specific to this project is in `automation/release/release-integrity.conf`: the release tag pattern, the first release with a signed `SHA256SUMS`, the signing workflow file and GitHub environment, the protected branches a release may be built from besides the default branch, the Maven group and files, the files that have no signature of their own but are copies of a file inside a signed zip, and the optional S3 download site. To adopt the check, copy these files and edit only that one:
 
 - `.github/workflows/Artifact-Integrity-Check.yml`
 - `automation/release/` : `check-release-integrity.sh`, `route-integrity-results.sh`, `summarize-integrity-results.sh`, `post-integrity-alerts.sh`, `verify-release-artifacts.sh`, `download-central-release.sh`, `signing-fingerprints.txt` (the PGP keys that sign the repository's releases) and `release-integrity.conf`
