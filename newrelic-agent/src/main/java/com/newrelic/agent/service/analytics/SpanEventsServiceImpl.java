@@ -279,6 +279,15 @@ public class SpanEventsServiceImpl extends AbstractService implements AgentConfi
         return tracerToSpanEvent.createSpanEvent(tracer, transactionData, transactionStats, isRoot, removeNonEssentialAttrs);
     }
 
+    /**
+     * Builds span events with the same attribute filtering, SQL obfuscation and high-security rules as this service,
+     * for instrumentation that exports every span of a transaction itself (the LaunchDarkly span export in the
+     * OpenTelemetry trace modules).
+     */
+    public TracerToSpanEvent getTracerToSpanEvent() {
+        return tracerToSpanEvent;
+    }
+
     @Override
     public void harvestEvents(final String appName) {
         if (!spanEventsConfig.isEnabled() || reservoirManager.getMaxSamplesStored() <= 0) {

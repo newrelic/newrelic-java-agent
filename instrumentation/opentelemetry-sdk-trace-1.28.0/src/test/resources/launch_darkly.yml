@@ -1,0 +1,16 @@
+common: &default_settings
+  distributed_tracing:
+    enabled: true
+
+  opentelemetry:
+    enabled: true
+    traces:
+      enabled: true
+
+  launch_darkly_integration:
+    enabled: true
+
+  span_events:
+    attributes:
+      exclude:
+        - secret.*

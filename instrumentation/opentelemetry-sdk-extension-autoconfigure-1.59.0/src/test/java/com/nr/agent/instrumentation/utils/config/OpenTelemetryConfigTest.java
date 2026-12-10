@@ -32,10 +32,6 @@ import static com.nr.agent.instrumentation.utils.config.OpenTelemetryConfig.OPEN
 import static com.nr.agent.instrumentation.utils.config.OpenTelemetryConfig.OPENTELEMETRY_METRICS_ENABLED_DEFAULT;
 import static com.nr.agent.instrumentation.utils.config.OpenTelemetryConfig.OPENTELEMETRY_METRICS_EXCLUDE;
 import static com.nr.agent.instrumentation.utils.config.OpenTelemetryConfig.OPENTELEMETRY_METRICS_INCLUDE;
-import static com.nr.agent.instrumentation.utils.config.OpenTelemetryConfig.OPENTELEMETRY_TRACES_ENABLED;
-import static com.nr.agent.instrumentation.utils.config.OpenTelemetryConfig.OPENTELEMETRY_TRACES_ENABLED_DEFAULT;
-import static com.nr.agent.instrumentation.utils.config.OpenTelemetryConfig.OPENTELEMETRY_TRACES_EXCLUDE;
-import static com.nr.agent.instrumentation.utils.config.OpenTelemetryConfig.OPENTELEMETRY_TRACES_INCLUDE;
 import static com.nr.agent.instrumentation.utils.config.OpenTelemetryConfig.OPEN_TELEMETRY_METRICS_EXPORT_INTERVAL;
 import static com.nr.agent.instrumentation.utils.config.OpenTelemetryConfig.OPEN_TELEMETRY_METRICS_EXPORT_INTERVAL_DEFAULT;
 import static com.nr.agent.instrumentation.utils.config.OpenTelemetryConfig.OPEN_TELEMETRY_METRICS_EXPORT_TIMEOUT;
@@ -52,10 +48,8 @@ import static test.config.util.SaveSystemPropertyProviderRule.TestSystemProps;
 public class OpenTelemetryConfigTest {
     // Env vars
     private static final String NEW_RELIC_OPENTELEMETRY_METRICS_EXCLUDE = "NEW_RELIC_OPENTELEMETRY_METRICS_EXCLUDE";
-    private static final String NEW_RELIC_OPENTELEMETRY_TRACES_EXCLUDE = "NEW_RELIC_OPENTELEMETRY_TRACES_EXCLUDE";
     // Sys props
     private static final String NEWRELIC_CONFIG_OPENTELEMETRY_METRICS_EXCLUDE = "newrelic.config.opentelemetry.metrics.exclude";
-    private static final String NEWRELIC_CONFIG_OPENTELEMETRY_TRACES_EXCLUDE = "newrelic.config.opentelemetry.traces.exclude";
 
     private Properties props;
     private TestSystemProps testSystemProps;
@@ -76,15 +70,10 @@ public class OpenTelemetryConfigTest {
         assertTrue(OpenTelemetryConfig.getOpenTelemetryMetricsExcludes().isEmpty());
         assertTrue(OpenTelemetryConfig.getOpenTelemetryMetricsIncludes().isEmpty());
 
-        // By default, all Traces includes/excludes are empty
-        assertTrue(OpenTelemetryConfig.getOpenTelemetryTracesExcludes().isEmpty());
-        assertTrue(OpenTelemetryConfig.getOpenTelemetryTracesIncludes().isEmpty());
-
         // By default, all opentelemetry signals are disabled
         assertFalse(OpenTelemetryConfig.isOpenTelemetryEnabled());
         assertFalse(OpenTelemetryConfig.isOpenTelemetrySdkAutoConfigureEnabled());
         assertFalse(OpenTelemetryConfig.isOpenTelemetryMetricsEnabled());
-        assertFalse(OpenTelemetryConfig.isOpenTelemetryTracesEnabled());
         assertFalse(OpenTelemetryConfig.isOpenTelemetryLogsEnabled());
 
         OpenTelemetryConfig.resetSdkMetricExporterConfigForTests();
@@ -124,37 +113,6 @@ public class OpenTelemetryConfigTest {
     }
 
     @Test
-    public void testGetOpenTelemetryTracesExcludesFromYamlProps() {
-        Agent mockAgent = Mockito.mock(Agent.class, Mockito.RETURNS_DEEP_STUBS);
-
-        // Comma delimited String
-        Mockito.when(mockAgent.getConfig().getValue(OPENTELEMETRY_TRACES_EXCLUDE)).thenReturn("foo,bar,baz");
-        Mockito.when(mockAgent.getConfig().getValue(OPENTELEMETRY_TRACES_INCLUDE)).thenReturn("");
-
-        try (MockedStatic<NewRelic> mockNewRelic = Mockito.mockStatic(NewRelic.class)) {
-            mockNewRelic.when(NewRelic::getAgent).thenReturn(mockAgent);
-            List<String> openTelemetryTracesExcludes = OpenTelemetryConfig.getOpenTelemetryTracesExcludes();
-            assertEquals(3, openTelemetryTracesExcludes.size());
-            assertTrue(openTelemetryTracesExcludes.contains("foo"));
-            assertTrue(openTelemetryTracesExcludes.contains("bar"));
-            assertTrue(openTelemetryTracesExcludes.contains("baz"));
-        }
-
-        // List
-        Mockito.when(mockAgent.getConfig().getValue(OPENTELEMETRY_TRACES_EXCLUDE)).thenReturn(Arrays.asList("foo", "bar", "baz"));
-        Mockito.when(mockAgent.getConfig().getValue(OPENTELEMETRY_TRACES_INCLUDE)).thenReturn("");
-
-        try (MockedStatic<NewRelic> mockNewRelic = Mockito.mockStatic(NewRelic.class)) {
-            mockNewRelic.when(NewRelic::getAgent).thenReturn(mockAgent);
-            List<String> openTelemetryTracesExcludes = OpenTelemetryConfig.getOpenTelemetryTracesExcludes();
-            assertEquals(3, openTelemetryTracesExcludes.size());
-            assertTrue(openTelemetryTracesExcludes.contains("foo"));
-            assertTrue(openTelemetryTracesExcludes.contains("bar"));
-            assertTrue(openTelemetryTracesExcludes.contains("baz"));
-        }
-    }
-
-    @Test
     public void testGetOpenTelemetryMetricsExcludesFromEnvVars() {
         environmentFacade = new TestEnvironmentFacade(ImmutableMap.of(
                 NEW_RELIC_OPENTELEMETRY_METRICS_EXCLUDE, "hello,foo-bar,goodbye"
@@ -181,33 +139,6 @@ public class OpenTelemetryConfigTest {
     }
 
     @Test
-    public void testGetOpenTelemetryTracesExcludesFromEnvVars() {
-        environmentFacade = new TestEnvironmentFacade(ImmutableMap.of(
-                NEW_RELIC_OPENTELEMETRY_TRACES_EXCLUDE, "hello,bar-baz,goodbye,foo"
-        ));
-        systemPropertyProvider = new SystemPropertyProvider(
-                testSystemProps,
-                environmentFacade
-        );
-        setSystemPropertyProvider(systemPropertyProvider);
-
-        Agent mockAgent = Mockito.mock(Agent.class, Mockito.RETURNS_DEEP_STUBS);
-        Mockito.when(mockAgent.getConfig().getValue(OPENTELEMETRY_TRACES_EXCLUDE)).thenReturn(environmentFacade.getenv(
-                NEW_RELIC_OPENTELEMETRY_TRACES_EXCLUDE));
-        Mockito.when(mockAgent.getConfig().getValue(OPENTELEMETRY_TRACES_INCLUDE)).thenReturn("");
-
-        try (MockedStatic<NewRelic> mockNewRelic = Mockito.mockStatic(NewRelic.class)) {
-            mockNewRelic.when(NewRelic::getAgent).thenReturn(mockAgent);
-            List<String> openTelemetryTracesExcludes = OpenTelemetryConfig.getOpenTelemetryTracesExcludes();
-            assertEquals(4, openTelemetryTracesExcludes.size());
-            assertTrue(openTelemetryTracesExcludes.contains("hello"));
-            assertTrue(openTelemetryTracesExcludes.contains("bar-baz"));
-            assertTrue(openTelemetryTracesExcludes.contains("goodbye"));
-            assertTrue(openTelemetryTracesExcludes.contains("foo"));
-        }
-    }
-
-    @Test
     public void testExcludeMetersFromSystemProps() {
         props.put(NEWRELIC_CONFIG_OPENTELEMETRY_METRICS_EXCLUDE, "apple,banana");
         testSystemProps = new TestSystemProps(props);
@@ -228,46 +159,6 @@ public class OpenTelemetryConfigTest {
             assertEquals(2, openTelemetryMetricsExcludes.size());
             assertTrue(openTelemetryMetricsExcludes.contains("apple"));
             assertTrue(openTelemetryMetricsExcludes.contains("banana"));
-        }
-    }
-
-    @Test
-    public void testExcludeTracesFromSystemProps() {
-        props.put(NEWRELIC_CONFIG_OPENTELEMETRY_TRACES_EXCLUDE, "apple,banana,boat");
-        testSystemProps = new TestSystemProps(props);
-        systemPropertyProvider = new SystemPropertyProvider(
-                testSystemProps,
-                environmentFacade
-        );
-        setSystemPropertyProvider(systemPropertyProvider);
-
-        Agent mockAgent = Mockito.mock(Agent.class, Mockito.RETURNS_DEEP_STUBS);
-        Mockito.when(mockAgent.getConfig().getValue(OPENTELEMETRY_TRACES_EXCLUDE)).thenReturn(testSystemProps.getSystemProperty(
-                NEWRELIC_CONFIG_OPENTELEMETRY_TRACES_EXCLUDE));
-        Mockito.when(mockAgent.getConfig().getValue(OPENTELEMETRY_TRACES_INCLUDE)).thenReturn("");
-
-        try (MockedStatic<NewRelic> mockNewRelic = Mockito.mockStatic(NewRelic.class)) {
-            mockNewRelic.when(NewRelic::getAgent).thenReturn(mockAgent);
-            List<String> openTelemetryTracesExcludes = OpenTelemetryConfig.getOpenTelemetryTracesExcludes();
-            assertEquals(3, openTelemetryTracesExcludes.size());
-            assertTrue(openTelemetryTracesExcludes.contains("apple"));
-            assertTrue(openTelemetryTracesExcludes.contains("banana"));
-            assertTrue(openTelemetryTracesExcludes.contains("boat"));
-        }
-    }
-
-    @Test
-    public void testIsOpenTelemetryTracerDisabled() {
-        Agent mockAgent = Mockito.mock(Agent.class, Mockito.RETURNS_DEEP_STUBS);
-        Mockito.when(mockAgent.getConfig().getValue(OPENTELEMETRY_TRACES_EXCLUDE)).thenReturn("foo");
-        Mockito.when(mockAgent.getConfig().getValue(OPENTELEMETRY_TRACES_INCLUDE)).thenReturn("");
-
-        try (MockedStatic<NewRelic> mockNewRelic = Mockito.mockStatic(NewRelic.class)) {
-            mockNewRelic.when(NewRelic::getAgent).thenReturn(mockAgent);
-            // The 'foo' tracer is disabled because it is in the exclude list
-            assertTrue(OpenTelemetryConfig.isOpenTelemetryTracerDisabled("foo"));
-            // The 'bar' tracer is enabled
-            assertFalse(OpenTelemetryConfig.isOpenTelemetryTracerDisabled("bar"));
         }
     }
 
@@ -304,18 +195,16 @@ public class OpenTelemetryConfigTest {
     public void testOpenTelemetryEnabledFalse() {
         Agent mockAgent = Mockito.mock(Agent.class, Mockito.RETURNS_DEEP_STUBS);
         Mockito.when(mockAgent.getConfig().getValue(OPENTELEMETRY_ENABLED, OPENTELEMETRY_ENABLED_DEFAULT)).thenReturn(false);
-        // Set the individual logs, metrics, and traces signals as enabled
+        // Set the individual logs and metrics signals as enabled
         Mockito.when(mockAgent.getConfig().getValue(OPENTELEMETRY_LOGS_ENABLED, OPENTELEMETRY_LOGS_ENABLED_DEFAULT)).thenReturn(true);
         Mockito.when(mockAgent.getConfig().getValue(OPENTELEMETRY_METRICS_ENABLED, OPENTELEMETRY_METRICS_ENABLED_DEFAULT)).thenReturn(true);
-        Mockito.when(mockAgent.getConfig().getValue(OPENTELEMETRY_TRACES_ENABLED, OPENTELEMETRY_TRACES_ENABLED_DEFAULT)).thenReturn(true);
 
         try (MockedStatic<NewRelic> mockNewRelic = Mockito.mockStatic(NewRelic.class)) {
             mockNewRelic.when(NewRelic::getAgent).thenReturn(mockAgent);
             assertFalse(OpenTelemetryConfig.isOpenTelemetryEnabled());
-            // The individual logs, metrics, and traces signals will evaluate as disabled since opentelemetry.enabled is false
+            // The individual logs and metrics signals will evaluate as disabled since opentelemetry.enabled is false
             assertFalse(OpenTelemetryConfig.isOpenTelemetryLogsEnabled());
             assertFalse(OpenTelemetryConfig.isOpenTelemetryMetricsEnabled());
-            assertFalse(OpenTelemetryConfig.isOpenTelemetryTracesEnabled());
         }
     }
 
@@ -340,18 +229,6 @@ public class OpenTelemetryConfigTest {
         try (MockedStatic<NewRelic> mockNewRelic = Mockito.mockStatic(NewRelic.class)) {
             mockNewRelic.when(NewRelic::getAgent).thenReturn(mockAgent);
             assertTrue(OpenTelemetryConfig.isOpenTelemetryMetricsEnabled());
-        }
-    }
-
-    @Test
-    public void testOpenTelemetryTracesEnabled() {
-        Agent mockAgent = Mockito.mock(Agent.class, Mockito.RETURNS_DEEP_STUBS);
-        Mockito.when(mockAgent.getConfig().getValue(OPENTELEMETRY_ENABLED, OPENTELEMETRY_ENABLED_DEFAULT)).thenReturn(true);
-        Mockito.when(mockAgent.getConfig().getValue(OPENTELEMETRY_TRACES_ENABLED, OPENTELEMETRY_TRACES_ENABLED_DEFAULT)).thenReturn(true);
-
-        try (MockedStatic<NewRelic> mockNewRelic = Mockito.mockStatic(NewRelic.class)) {
-            mockNewRelic.when(NewRelic::getAgent).thenReturn(mockAgent);
-            assertTrue(OpenTelemetryConfig.isOpenTelemetryTracesEnabled());
         }
     }
 

@@ -14,12 +14,12 @@ import java.util.logging.Level;
 
 /**
  * Configuration for the OpenTelemetry hybrid agent functionality.
- * This config controls which, if any, of the opentelemetry logs, metrics, and traces signals will be captured.
+ * This config controls which, if any, of the opentelemetry logs and metrics signals will be captured. The traces signal is
+ * configured in the opentelemetry-sdk-trace modules.
  */
 public class OpenTelemetryConfig {
     // We don't have any default excludes, but they should be added here if needed in the future
     public static final Set<String> DEFAULT_METER_EXCLUDES = new HashSet<>();
-    public static final Set<String> DEFAULT_TRACER_EXCLUDES = new HashSet<>();
 
     public static final String COMMA_SEPARATOR = ",";
 
@@ -29,15 +29,11 @@ public class OpenTelemetryConfig {
     public static final Boolean OPENTELEMETRY_LOGS_ENABLED_DEFAULT = true;
     public static final String OPENTELEMETRY_METRICS_ENABLED = "opentelemetry.metrics.enabled";
     public static final Boolean OPENTELEMETRY_METRICS_ENABLED_DEFAULT = true;
-    public static final String OPENTELEMETRY_TRACES_ENABLED = "opentelemetry.traces.enabled";
-    public static final Boolean OPENTELEMETRY_TRACES_ENABLED_DEFAULT = true;
     public static final String OPENTELEMETRY_SDK_AUTOCONFIGURE_ENABLED = "opentelemetry.sdk.autoconfigure.enabled";
     public static final Boolean OPENTELEMETRY_SDK_AUTOCONFIGURE_ENABLED_DEFAULT = false;
 
     public static final String OPENTELEMETRY_METRICS_EXCLUDE = "opentelemetry.metrics.exclude";
     public static final String OPENTELEMETRY_METRICS_INCLUDE = "opentelemetry.metrics.include";
-    public static final String OPENTELEMETRY_TRACES_EXCLUDE = "opentelemetry.traces.exclude";
-    public static final String OPENTELEMETRY_TRACES_INCLUDE = "opentelemetry.traces.include";
 
     public static final String OPEN_TELEMETRY_METRICS_EXPORT_INTERVAL = "opentelemetry.metrics.export_interval";
     public static final int OPEN_TELEMETRY_METRICS_EXPORT_INTERVAL_DEFAULT = 60_000; // export interval in milliseconds
@@ -107,15 +103,6 @@ public class OpenTelemetryConfig {
     }
 
     /**
-     * Get config for enabling/disabling OpenTelemetry Trace signals.
-     *
-     * @return boolean, false if OTel Trace signals are disabled, true if they are enabled.
-     */
-    public static boolean isOpenTelemetryTracesEnabled() {
-        return isOpenTelemetryEnabled() && NewRelic.getAgent().getConfig().getValue(OPENTELEMETRY_TRACES_ENABLED, OPENTELEMETRY_TRACES_ENABLED_DEFAULT);
-    }
-
-    /**
      * Creates a combined list of excludes based on the precedence of:
      * user excludes > user includes > default excludes
      *
@@ -140,44 +127,6 @@ public class OpenTelemetryConfig {
      */
     public static List<String> getOpenTelemetryMetricsIncludes() {
         return getUniqueStrings(OPENTELEMETRY_METRICS_INCLUDE, COMMA_SEPARATOR);
-    }
-
-    /**
-     * Creates a combined list of excludes based on the precedence of:
-     * user excludes > user includes > default excludes
-     *
-     * @return a final combined list of excluded OpenTelemetry Tracers
-     */
-    public static List<String> getOpenTelemetryTracesExcludes() {
-        NewRelic.getAgent().getLogger().log(Level.INFO, "Default excluded OpenTelemetry tracers: " + DEFAULT_TRACER_EXCLUDES);
-
-        // User configured includes take precedence over default excludes, so we filter them out.
-        getOpenTelemetryTracesIncludes().forEach(DEFAULT_TRACER_EXCLUDES::remove);
-
-        // Combine the remaining default excludes with the user configured excludes for the final excludes list.
-        List<String> excludedTracers = getUniqueStrings(OPENTELEMETRY_TRACES_EXCLUDE, COMMA_SEPARATOR);
-        excludedTracers.addAll(DEFAULT_TRACER_EXCLUDES);
-        return excludedTracers;
-    }
-
-    /**
-     * Get a list of OpenTelemetry Traces includes.
-     *
-     * @return list of OpenTelemetry Traces includes
-     */
-    public static List<String> getOpenTelemetryTracesIncludes() {
-        return getUniqueStrings(OPENTELEMETRY_TRACES_INCLUDE, COMMA_SEPARATOR);
-    }
-
-    /**
-     * Checks if the provided instrumentationScopeName is in the list of excluded Tracers.
-     *
-     * @param instrumentationScopeName Name of the OpenTelemetry instrumentation
-     * @return true if the Tracer is disabled, false if enabled
-     */
-    public static boolean isOpenTelemetryTracerDisabled(String instrumentationScopeName) {
-        List<String> openTelemetryTracesExcludes = getOpenTelemetryTracesExcludes();
-        return openTelemetryTracesExcludes.contains(instrumentationScopeName);
     }
 
     /**
