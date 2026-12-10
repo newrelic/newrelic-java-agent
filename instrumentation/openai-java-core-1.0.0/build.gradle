@@ -1,0 +1,25 @@
+jar {
+    manifest { attributes 'Implementation-Title': 'com.newrelic.instrumentation.openai-java-core-1.0.0', 'Implementation-Title-Alias': 'openai' }
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation(project(":agent-bridge"))
+    implementation 'com.openai:openai-java-core:4.0.0'
+
+    testImplementation 'com.openai:openai-java-core:4.0.0'
+}
+
+verifyInstrumentation {
+    passes('com.openai:openai-java-core:[1.0.0,5.0.0)') {
+        implementation("com.openai:openai-java-client-okhttp:1.0.0")
+    }
+}
+
+site {
+    title 'OpenAI Java SDK'
+    type 'AI'
+}
