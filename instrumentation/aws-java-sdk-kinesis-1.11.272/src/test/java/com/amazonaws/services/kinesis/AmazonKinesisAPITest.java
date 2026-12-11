@@ -71,6 +71,23 @@ public class AmazonKinesisAPITest {
         assertKinesisTrace("addTagsToStream", STREAM_NAME, STREAM_ARN, false);
     }
 
+    @Test
+    public void testGovPartition() throws URISyntaxException {
+        AwsClientBuilder.EndpointConfiguration govEndpoint = new AwsClientBuilder.EndpointConfiguration(server.getEndPoint().toString(), "us-gov-east-1");
+        AmazonKinesis govClient = AmazonKinesisClientBuilder.standard()
+                .withCredentials(new CredProvider())
+                .withEndpointConfiguration(govEndpoint)
+                .build();
+        AgentBridge.cloud.setAccountInfo(govClient, CloudAccountInfo.AWS_ACCOUNT_ID, ACCOUNT_ID);
+
+        AddTagsToStreamRequest request = new AddTagsToStreamRequest();
+        request.setStreamName(STREAM_NAME);
+        txn(() -> govClient.addTagsToStream(request));
+
+        assertTxn("addTagsToStream", STREAM_NAME, "OtherTransaction/Custom/com.amazonaws.services.kinesis.AmazonKinesisAPITest/txn",
+                "arn:aws-us-gov:kinesis:us-gov-east-1:111111111111:stream/stream-name", InstrumentationTestRunner.getIntrospector());
+    }
+
     @Trace(dispatcher = true)
     public void txn(Runnable runnable) {
         try {

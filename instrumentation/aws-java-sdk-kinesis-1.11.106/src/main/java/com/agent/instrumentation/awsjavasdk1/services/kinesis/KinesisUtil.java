@@ -98,7 +98,12 @@ public class KinesisUtil {
             return null;
         }
 
-        return "arn:aws:kinesis:" + region + ':' + accountId + ":stream/" + streamName;
+        String partition = streamRawData.getPartition();
+        if (partition == null || partition.isEmpty()) {
+            return null;
+        }
+
+        return "arn:" + partition + ":kinesis:" + region + ':' + accountId + ":stream/" + streamName;
     }
 
 }

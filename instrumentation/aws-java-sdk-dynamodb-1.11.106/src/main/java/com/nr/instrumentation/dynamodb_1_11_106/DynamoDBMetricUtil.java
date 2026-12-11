@@ -9,8 +9,11 @@ package com.nr.instrumentation.dynamodb_1_11_106;
 
 import com.amazonaws.auth.AWSCredentials;
 import com.amazonaws.auth.AWSCredentialsProvider;
+import com.amazonaws.regions.Region;
+import com.amazonaws.regions.RegionUtils;
 import com.amazonaws.util.AwsHostNameUtils;
 import com.newrelic.agent.bridge.AgentBridge;
+import com.newrelic.agent.bridge.aws.AwsPartitionUtil;
 import com.newrelic.agent.bridge.datastore.DatastoreVendor;
 import com.newrelic.api.agent.CloudAccountInfo;
 import com.newrelic.api.agent.DatastoreParameters;
@@ -69,13 +72,33 @@ public abstract class DynamoDBMetricUtil {
             NewRelic.getAgent().getLogger().log(Level.FINEST, "Unable to assemble ARN. Unable to determine region.");
             return null;
         }
+
+        String partition = getPartitionFromRegion(region);
+
         String accountId = getAccountId(sdkClient, credentialsProvider);
         if (accountId == null) {
             NewRelic.getAgent().getLogger().log(Level.FINEST, "Unable to assemble ARN. Unable to retrieve account information.");
             return null;
         }
         // arn:${Partition}:dynamodb:${Region}:${Account}:table/${TableName}
-        return "arn:aws:dynamodb:" + region + ":" + accountId + ":table/" + tableName;
+        return "arn:" + partition + ":dynamodb:" + region + ":" + accountId + ":table/" + tableName;
+    }
+
+    //The v1 sdk exposes the partition through its region metadata, but only for the regions it recognizes.
+    //If the sdk doesn't recognize the region, it will fall back to the Agent Bridge's lookup table.
+    // visible for testing
+    static String getPartitionFromRegion(String region) {
+        if (region == null) {
+            return null;
+        }
+        Region sdkRegion = RegionUtils.getRegion(region);
+        if (sdkRegion != null) {
+            String sdkPartition = sdkRegion.getPartition();
+            if (sdkPartition != null) {
+                return sdkPartition;
+            }
+        }
+        return AwsPartitionUtil.lookupPartition(region);
     }
 
     private static String getAccountId(Object sdkClient, AWSCredentialsProvider credentialsProvider) {

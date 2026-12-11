@@ -7,6 +7,7 @@
 package com.nr.instrumentation.dynamodb_dax;
 
 import com.newrelic.agent.bridge.AgentBridge;
+import com.newrelic.agent.bridge.aws.AwsPartitionUtil;
 import com.newrelic.agent.bridge.datastore.DatastoreVendor;
 import com.newrelic.api.agent.CloudAccountInfo;
 import com.newrelic.api.agent.DatastoreParameters;
@@ -15,6 +16,7 @@ import com.newrelic.api.agent.TracedMethod;
 import software.amazon.awssdk.auth.credentials.AwsCredentials;
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.regions.RegionMetadata;
 import software.amazon.dax.Configuration;
 
 import java.util.logging.Level;
@@ -65,9 +67,15 @@ public abstract class DAXUtil {
             return null;
         }
 
-        String region = findRegion(configuration);
+        Region sdkRegion = findRegion(configuration);
+        String region = sdkRegion == null ? null : sdkRegion.id();
         if (region == null) {
             NewRelic.getAgent().getLogger().log(Level.FINEST, "AWSDAX: Unable to assemble ARN. Region is null.");
+            return null;
+        }
+        String partition = getPartitionFromRegion(sdkRegion);
+        if (partition == null) {
+            NewRelic.getAgent().getLogger().log(Level.FINEST, "AWSDAX: Unable to assemble ARN. Partition is null.");
             return null;
         }
         String accountId = getAccountId(sdkClient, configuration);
@@ -79,7 +87,7 @@ public abstract class DAXUtil {
         // DAX tables are DynamoDB tables, so the ARN format uses `dynamodb` in the service portion:
         // arn:${Partition}:dynamodb:${Region}:${Account}:table/${TableName}
         NewRelic.getAgent().getLogger().log(Level.FINEST, "AWSDAX: Returning arn");
-        return "arn:aws:dynamodb:" + region + ":" + accountId + ":table/" + tableName;
+        return "arn:" + partition + ":dynamodb:" + region + ":" + accountId + ":table/" + tableName;
     }
 
     private static String getAccountId(Object sdkClient, Configuration configuration) {
@@ -102,8 +110,21 @@ public abstract class DAXUtil {
     }
 
     // visible for testing
-    static String findRegion(Configuration configuration) {
-        Region awsRegion = configuration.region();
-        return awsRegion == null ? null : awsRegion.id();
+    static Region findRegion(Configuration configuration) {
+        return configuration.region();
+    }
+
+    // The partition is available via the region metadata api.
+    // If the sdk doesn't recognize the region, it will fall back to the Agent Bridge's lookup table.
+    // visible for testing
+    static String getPartitionFromRegion(Region region) {
+        if (region == null) {
+            return null;
+        }
+        RegionMetadata metadata = region.metadata();
+        if (metadata != null && metadata.partition() != null) {
+            return metadata.partition().id();
+        }
+        return AwsPartitionUtil.lookupPartition(region.toString());
     }
 }

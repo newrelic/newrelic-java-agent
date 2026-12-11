@@ -144,6 +144,49 @@ public class DefaultFirehoseAsyncClientTest {
         assertFirehoseTrace("Firehose/updateDestination/stream-name", DELIVERY_STREAM_ARN, false);
     }
 
+    //Tests for non-default partitions. These build their own client rather than using the default firehoseAsyncClient set in @Before.
+    @Test
+    public void testGovPartition() {
+        FirehoseAsyncClient client = clientFor(Region.US_GOV_EAST_1);
+        txn(() -> client.describeDeliveryStream(DescribeDeliveryStreamRequest.builder().deliveryStreamName(DELIVERY_STREAM_NAME).build()));
+        assertFirehoseTrace("Firehose/describeDeliveryStream/stream-name",
+                "arn:aws-us-gov:firehose:us-gov-east-1:111111111111:deliverystream/stream-name", false);
+    }
+
+    @Test
+    public void testChinaPartition() {
+        FirehoseAsyncClient client = clientFor(Region.CN_NORTH_1);
+        txn(() -> client.describeDeliveryStream(DescribeDeliveryStreamRequest.builder().deliveryStreamName(DELIVERY_STREAM_NAME).build()));
+        assertFirehoseTrace("Firehose/describeDeliveryStream/stream-name",
+                "arn:aws-cn:firehose:cn-north-1:111111111111:deliverystream/stream-name", false);
+    }
+
+    @Test
+    public void testIsoPartition() {
+        FirehoseAsyncClient client = clientFor(Region.of("us-iso-east-1"));
+        txn(() -> client.describeDeliveryStream(DescribeDeliveryStreamRequest.builder().deliveryStreamName(DELIVERY_STREAM_NAME).build()));
+        assertFirehoseTrace("Firehose/describeDeliveryStream/stream-name",
+                "arn:aws-iso:firehose:us-iso-east-1:111111111111:deliverystream/stream-name", false);
+    }
+
+    @Test
+    public void testUnknownRegionDefaultsToAwsPartition() {
+        FirehoseAsyncClient client = clientFor(Region.of("foo-north-1"));
+        txn(() -> client.describeDeliveryStream(DescribeDeliveryStreamRequest.builder().deliveryStreamName(DELIVERY_STREAM_NAME).build()));
+        assertFirehoseTrace("Firehose/describeDeliveryStream/stream-name",
+                "arn:aws:firehose:foo-north-1:111111111111:deliverystream/stream-name", false);
+    }
+
+    private FirehoseAsyncClient clientFor(Region region) {
+        FirehoseAsyncClient client = FirehoseAsyncClient.builder()
+                .httpClient(new AsyncHttpClient())
+                .credentialsProvider(new CredProvider())
+                .region(region)
+                .build();
+        AgentBridge.cloud.setAccountInfo(client, CloudAccountInfo.AWS_ACCOUNT_ID, ACCOUNT_ID);
+        return client;
+    }
+
     @Trace(dispatcher = true)
     private void txn(Supplier<CompletableFuture<?>> supplier) {
         supplier.get();

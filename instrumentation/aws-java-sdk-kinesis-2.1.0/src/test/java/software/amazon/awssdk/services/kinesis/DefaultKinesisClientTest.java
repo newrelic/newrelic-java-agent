@@ -265,6 +265,58 @@ public class DefaultKinesisClientTest {
         assertKinesisTrace("Kinesis/updateShardCount/stream-name", STREAM_ARN, false);
     }
 
+    //Tests for non-default partitions. These build their own client rather than using the default kinesisClient set in @Before.
+    @Test
+    public void testGovPartitionWithStreamName() {
+        KinesisClient client = clientFor(Region.US_GOV_EAST_1);
+        txn(() -> client.describeStream(DescribeStreamRequest.builder().streamName(STREAM_NAME).build()));
+        assertKinesisTrace("Kinesis/describeStream/stream-name",
+                "arn:aws-us-gov:kinesis:us-gov-east-1:111111111111:stream/stream-name", false);
+    }
+
+    @Test
+    public void testGovPartitionWithConsumerArn() {
+        KinesisClient client = clientFor(Region.US_GOV_EAST_1);
+        txn(() -> client.describeStreamConsumer(DescribeStreamConsumerRequest.builder()
+                .consumerARN("arn:aws-us-gov:kinesis:us-gov-east-1:111111111111:stream/stream-name/consumer/myconsumer:1").build()));
+        assertKinesisTrace("Kinesis/describeStreamConsumer/stream-name",
+                "arn:aws-us-gov:kinesis:us-gov-east-1:111111111111:stream/stream-name", false);
+    }
+
+    @Test
+    public void testChinaPartitionWithStreamName() {
+        KinesisClient client = clientFor(Region.CN_NORTH_1);
+        txn(() -> client.describeStream(DescribeStreamRequest.builder().streamName(STREAM_NAME).build()));
+        assertKinesisTrace("Kinesis/describeStream/stream-name",
+                "arn:aws-cn:kinesis:cn-north-1:111111111111:stream/stream-name", false);
+    }
+
+    @Test
+    public void testIsoPartitionWithStreamName() {
+        KinesisClient client = clientFor(Region.of("us-iso-east-1"));
+        txn(() -> client.describeStream(DescribeStreamRequest.builder().streamName(STREAM_NAME).build()));
+        assertKinesisTrace("Kinesis/describeStream/stream-name",
+                "arn:aws-iso:kinesis:us-iso-east-1:111111111111:stream/stream-name", false);
+    }
+
+    @Test
+    public void testUnknownRegionDefaultsToAwsPartition() {
+        KinesisClient client = clientFor(Region.of("foo-north-1"));
+        txn(() -> client.describeStream(DescribeStreamRequest.builder().streamName(STREAM_NAME).build()));
+        assertKinesisTrace("Kinesis/describeStream/stream-name",
+                "arn:aws:kinesis:foo-north-1:111111111111:stream/stream-name", false);
+    }
+
+    private KinesisClient clientFor(Region region) {
+        KinesisClient client = KinesisClient.builder()
+                .httpClient(new MockHttpClient())
+                .credentialsProvider(new CredProvider())
+                .region(region)
+                .build();
+        AgentBridge.cloud.setAccountInfo(client, CloudAccountInfo.AWS_ACCOUNT_ID, ACCOUNT_ID);
+        return client;
+    }
+
     @Trace(dispatcher = true)
     private void txn(Runnable runnable) {
         runnable.run();

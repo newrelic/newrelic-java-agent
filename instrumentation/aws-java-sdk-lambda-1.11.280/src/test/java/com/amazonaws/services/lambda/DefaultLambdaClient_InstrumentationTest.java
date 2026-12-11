@@ -71,6 +71,30 @@ public class DefaultLambdaClient_InstrumentationTest {
         assertEquals("arn:aws:lambda:us-east-1:123456789012:function:my-function", trace.getTracerAttributes().get("cloud.resource_id"));
     }
 
+    // A partial ARN has no partition, so it is derived from the region of the client.
+    @Test
+    public void testInvokeGovPartition() throws URISyntaxException {
+        AwsClientBuilder.EndpointConfiguration govEndpoint = new AwsClientBuilder.EndpointConfiguration(server.getEndPoint().toString(), "us-gov-west-1");
+        AWSLambda govClient = AWSLambdaClient.builder()
+                .withCredentials(new CredProvider())
+                .withEndpointConfiguration(govEndpoint)
+                .build();
+        Introspector introspector = InstrumentationTestRunner.getIntrospector();
+        txnWithPartialArn(govClient);
+        SpanEvent lambdaSpan = introspector.getSpanEvents().stream()
+                .filter(span -> span.getName().equals("Lambda/invoke/my-function"))
+                .findFirst().orElse(null);
+        assertNotNull(lambdaSpan);
+        assertEquals("arn:aws-us-gov:lambda:us-gov-west-1:123456789012:function:my-function", lambdaSpan.getAgentAttributes().get("cloud.resource_id"));
+    }
+
+    @Trace(dispatcher = true)
+    public void txnWithPartialArn(AWSLambda client) {
+        InvokeRequest request = new InvokeRequest();
+        request.withFunctionName("123456789012:function:my-function");
+        client.invoke(request);
+    }
+
     @Trace(dispatcher = true)
     public void txn() {
         InvokeRequest request = new InvokeRequest();
