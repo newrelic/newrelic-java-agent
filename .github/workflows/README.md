@@ -272,11 +272,27 @@ The alerts use the Slack webhooks in the `release-integrity-alerts` environment:
 - **mode** - `quick-audit` (the latest release, cheap checks) or `full-audit` (the latest and the 5 previous releases, every artifact downloaded and hashed).
 - **release_tag** - Check only this release, e.g. `v9.6.0`. Optional.
 - **notify** - Post alerts to Slack. Off by default, so a manual run can be used for testing.
+- **force_test_alerts** - Testing only. Adds one fake team alert and one fake bots alert, to try the Slack workflows and the failing run. Combine with **notify**. The run ends red.
 
 #### Triggers
 
 - Manually.
-- Every 15 minutes (`quick-audit`) and twice a day (`full-audit`). The schedules are currently commented out in the workflow.
+- Every 15 minutes (`quick-audit`) and twice a day (`full-audit`). The schedules are commented out in the workflow while the check is tested by hand.
+
+#### Using it in another repository
+
+Everything specific to this project is in `automation/release/release-integrity.conf`: the release tag pattern, the first release with a signed `SHA256SUMS`, the signing workflow file and GitHub environment, the Maven group and files, the files that are only signed inside a zip, and the optional S3 download site. To adopt the check, copy these files and edit only that one:
+
+- `.github/workflows/Artifact-Integrity-Check.yml`
+- `automation/release/` : `check-release-integrity.sh`, `route-integrity-results.sh`, `summarize-integrity-results.sh`, `post-integrity-alerts.sh`, `verify-release-artifacts.sh`, `download-central-release.sh`, `signing-fingerprints.txt` (the PGP keys that sign the repository's releases) and `release-integrity.conf`
+
+The repository needs what the check verifies:
+
+- A release workflow that signs `SHA256SUMS` with Sigstore (keyless) and attaches it and `SHA256SUMS.sigstore.json` to the GitHub release, runs `actions/attest` with `subject-checksums: SHA256SUMS`, and runs in a protected GitHub environment (the check pins the environment claim).
+- Maven Central files with a `.sigstore.json` bundle and a PGP `.asc` next to each.
+- The `release-integrity-alerts` environment with the two Slack webhook secrets, if alerts are wanted. All repositories use the same environment name, secret names and webhook URLs, and post to the same two channels. Each repository needs its own copy of the environment and secrets, since environment secrets aren't shared between repositories. The alert headings name the repository.
+
+Without an S3 download site, set `S3_BASE_URL` to nothing and all S3, CDN and `index.html` checks are skipped. The workflow only runs for repositories owned by `newrelic` (the `repository_owner` conditions), and the cron lines are repeated in the workflow's `run-name` and `env` because GitHub doesn't allow variables in them.
 
 ---
 
