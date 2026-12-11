@@ -39,6 +39,18 @@ public interface TracedMethod extends com.newrelic.api.agent.TracedMethod {
     }
 
     /**
+     * Sets an agent attribute on this traced method. Used by the New Relic OpenTelemetry distro to report an
+     * OpenTelemetry span's status the way the OpenTelemetry hybrid instrumentation does. Does nothing unless the
+     * implementation supports agent attributes.
+     *
+     * @param key the attribute name
+     * @param value the attribute value
+     * @param addToSpan true to also put the attribute on the span event
+     */
+    default void setAgentAttribute(String key, Object value, boolean addToSpan) {
+    }
+
+    /**
      * Add a SpanLink to a collection stored on the traced method.
      * <p>
      * This is used to support the OpenTelemetry concept of a SpanLink,
