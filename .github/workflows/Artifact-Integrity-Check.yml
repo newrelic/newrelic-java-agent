@@ -2,7 +2,7 @@ name: Artifact Integrity Check
 
 # The mode is in the run name so that a quick-audit run can see whether a full-audit is running. Keep the cron in step with
 # FULL_AUDIT_SCHEDULE below.
-run-name: Artifact Integrity Check (${{ inputs.mode || (github.event.schedule == '17 5,17 * * *' && 'full-audit' || 'quick-audit') }})
+run-name: Artifact Integrity Check (${{ inputs.mode || (github.event.schedule == '17 17 * * *' && 'full-audit' || 'quick-audit') }})
 
 # Compares the published artifacts of recent releases (Maven Central, the S3 download site and its CDN) with the
 # Sigstore-signed SHA256SUMS on the GitHub release, to detect tampering after publication.
@@ -23,7 +23,7 @@ on:
   # schedule that fired selects the mode.
   schedule:
     - cron: '*/15 * * * *'
-    - cron: '17 5,17 * * *'
+    - cron: '17 17 * * *'
   workflow_dispatch:
     inputs:
       mode:
@@ -48,7 +48,7 @@ on:
 
 env:
   QUICK_AUDIT_SCHEDULE: '*/15 * * * *'
-  FULL_AUDIT_SCHEDULE: '17 5,17 * * *'
+  FULL_AUDIT_SCHEDULE: '17 17 * * *'
   # How many releases before the latest a full-audit also checks
   FULL_AUDIT_PREVIOUS_RELEASES: 5
 
