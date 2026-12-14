@@ -7,6 +7,11 @@
 
 package com.nr.agent.instrumentation.tls;
 
+import com.newrelic.agent.MetricNames;
+import com.newrelic.agent.bridge.Agent;
+import com.newrelic.agent.bridge.AgentBridge;
+import com.newrelic.api.agent.Insights;
+import com.newrelic.api.agent.weaver.internal.WeavePackageType;
 import com.newrelic.agent.introspec.InstrumentationTestConfig;
 import com.newrelic.agent.introspec.InstrumentationTestRunner;
 import org.junit.Assume;
@@ -17,9 +22,14 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 
 import javax.net.ssl.SSLHandshakeException;
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.net.Socket;
 import java.net.SocketAddress;
 import java.security.cert.X509Certificate;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
@@ -189,6 +199,72 @@ public class TlsEventsTest {
         assertEquals("the application's connection to the same server is still recorded", 1, connections.size());
         assertEquals("TLSv1.2", connections.get(0).get("protocolVersion"));
         assertEquals(TestCertificates.RSA_LEAF_SUBJECT, connections.get(0).get("principalName"));
+    }
+
+    @Test
+    public void securityAgentConnectionsAreNotRecorded() throws Exception {
+        TlsTestSupport.ChainTrustManager trustManager = new TlsTestSupport.ChainTrustManager(rsaRoot.certificate);
+        com.newrelic.agent.security.deps.org.java_websocket.tlstest.SecurityAgentClient.handshake(rsaServer.port(), trustManager);
+        assertTrue(TlsTestSupport.flushAndGet(TlsEvents.CONNECTION_EVENT).isEmpty());
+        assertTrue(TlsTestSupport.flushAndGet(TlsEvents.CERTIFICATE_EVENT).isEmpty());
+
+        TlsTestSupport.handshake(rsaServer.port(), "TLSv1.2", trustManager);
+        assertEquals("the application's connection to the same server is still recorded", 1,
+                TlsTestSupport.flushAndGet(TlsEvents.CONNECTION_EVENT).size());
+    }
+
+    @Test
+    public void flushDoesNotRecordTheApiSupportabilityMetric() throws Exception {
+        // The introspector's Insights service does not record the metric, so this Insights does what InsightsServiceImpl does
+        // when it stores a custom event, and then hands the event to the real one.
+        final Agent realAgent = AgentBridge.agent;
+        final Insights realInsights = realAgent.getInsights();
+        final Insights metricRecordingInsights = (Insights) Proxy.newProxyInstance(Insights.class.getClassLoader(),
+                new Class<?>[] { Insights.class }, new InvocationHandler() {
+                    @Override
+                    public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+                        if (method.getName().equals("recordCustomEvent")) {
+                            MetricNames.recordApiSupportabilityMetric(MetricNames.SUPPORTABILITY_API_RECORD_CUSTOM_EVENT);
+                        }
+                        try {
+                            return method.invoke(realInsights, args);
+                        } catch (InvocationTargetException e) {
+                            throw e.getCause();
+                        }
+                    }
+                });
+        AgentBridge.agent = (Agent) Proxy.newProxyInstance(Agent.class.getClassLoader(), new Class<?>[] { Agent.class },
+                new InvocationHandler() {
+                    @Override
+                    public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+                        if (method.getName().equals("getInsights")) {
+                            return metricRecordingInsights;
+                        }
+                        try {
+                            return method.invoke(realAgent, args);
+                        } catch (InvocationTargetException e) {
+                            throw e.getCause();
+                        }
+                    }
+                });
+        try {
+            TlsTestSupport.handshake(rsaServer.port(), "TLSv1.3", new TlsTestSupport.ChainTrustManager(rsaRoot.certificate));
+            assertEquals(1, TlsTestSupport.flushAndGet(TlsEvents.CONNECTION_EVENT).size());
+            assertFalse(API_METRIC + " must not be recorded for TLS events", hasApiMetric());
+            assertEquals("the flush leaves the thread's API source as it found it", WeavePackageType.UNKNOWN,
+                    AgentBridge.currentApiSource.get());
+
+            AgentBridge.getAgent().getInsights().recordCustomEvent("AppEvent", Collections.<String, Object>singletonMap("a", "b"));
+            assertTrue(API_METRIC + " is still recorded for an application call", hasApiMetric());
+        } finally {
+            AgentBridge.agent = realAgent;
+        }
+    }
+
+    private static final String API_METRIC = "Supportability/API/RecordCustomEvent/API";
+
+    private static boolean hasApiMetric() {
+        return InstrumentationTestRunner.getIntrospector().getUnscopedMetrics().containsKey(API_METRIC);
     }
 
     @Test

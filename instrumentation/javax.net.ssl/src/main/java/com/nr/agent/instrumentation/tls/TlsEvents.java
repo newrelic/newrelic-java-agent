@@ -10,6 +10,7 @@ package com.nr.agent.instrumentation.tls;
 import com.newrelic.agent.bridge.AgentBridge;
 import com.newrelic.api.agent.Config;
 import com.newrelic.api.agent.Insights;
+import com.newrelic.api.agent.weaver.internal.WeavePackageType;
 
 import javax.net.ssl.ExtendedSSLSession;
 import javax.net.ssl.SNIHostName;
@@ -55,7 +56,8 @@ public final class TlsEvents {
     static final int MAX_TRACKED_CONNECTIONS = 1000;
     static final long DEDUP_WINDOW_MILLIS = TimeUnit.HOURS.toMillis(1);
     static final int FLUSH_SECONDS = 5;
-    private static final String AGENT_DEPENDENCY_PACKAGE = "com.newrelic.agent.deps.";
+    // The agent's shaded dependencies, and the security agent's own classes and relocated dependencies (its WebSocket client).
+    private static final String[] AGENT_PACKAGES = { "com.newrelic.agent.deps.", "com.newrelic.agent.security." };
 
     static final AtomicReference<Window> window = new AtomicReference<>(new Window(System.currentTimeMillis()));
     // Bounded, so that events buffered while the flush cannot be scheduled do not pile up across windows.
@@ -180,18 +182,25 @@ public final class TlsEvents {
             long now = System.currentTimeMillis();
             Insights insights = AgentBridge.getAgent().getInsights();
 
-            for (Map<String, Object> event : connectionEvents) {
-                CertificateAttributes.putIfPresent(event, "entityGuid", entityGuid);
-                CertificateAttributes.putIfPresent(event, "host", hostname);
-                insights.recordCustomEvent(CONNECTION_EVENT, event);
-            }
-            for (Map<String, Object> event : certificateEvents) {
-                CertificateAttributes.putIfPresent(event, "entityGuid", entityGuid);
-                Object expires = event.get("expiresEpochMillis");
-                if (expires instanceof Long) {
-                    event.put("expirationInMillis", (Long) expires - now);
+            // An internal source keeps these calls from recording Supportability/API/RecordCustomEvent/API for the customer.
+            WeavePackageType previousSource = AgentBridge.currentApiSource.get();
+            AgentBridge.currentApiSource.set(WeavePackageType.INTERNAL);
+            try {
+                for (Map<String, Object> event : connectionEvents) {
+                    CertificateAttributes.putIfPresent(event, "entityGuid", entityGuid);
+                    CertificateAttributes.putIfPresent(event, "host", hostname);
+                    insights.recordCustomEvent(CONNECTION_EVENT, event);
                 }
-                insights.recordCustomEvent(CERTIFICATE_EVENT, event);
+                for (Map<String, Object> event : certificateEvents) {
+                    CertificateAttributes.putIfPresent(event, "entityGuid", entityGuid);
+                    Object expires = event.get("expiresEpochMillis");
+                    if (expires instanceof Long) {
+                        event.put("expirationInMillis", (Long) expires - now);
+                    }
+                    insights.recordCustomEvent(CERTIFICATE_EVENT, event);
+                }
+            } finally {
+                AgentBridge.currentApiSource.set(previousSource);
             }
         } catch (Throwable t) {
             logOnce(t);
@@ -270,12 +279,15 @@ public final class TlsEvents {
     }
 
     // The agent's collector, preconnect redirect and trace observer connections all run through its shaded HTTP and gRPC
-    // clients. Their keys are never added to the dedup set, so the same server reached by the application is still
+    // clients, and the security agent's validator connection through its own WebSocket client. Their keys are never added to the dedup set, so the same server reached by the application is still
     // recorded. The stack is walked for each handshake that is not already deduplicated.
     private static boolean isAgentConnection() {
         for (StackTraceElement frame : new Throwable().getStackTrace()) {
-            if (frame.getClassName().startsWith(AGENT_DEPENDENCY_PACKAGE)) {
-                return true;
+            String className = frame.getClassName();
+            for (String agentPackage : AGENT_PACKAGES) {
+                if (className.startsWith(agentPackage)) {
+                    return true;
+                }
             }
         }
         return false;
