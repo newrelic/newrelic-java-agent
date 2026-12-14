@@ -14,7 +14,9 @@
 #   run-url    link to the workflow run, shown in each message
 #   alerts.tsv one per release checked: destination (team or bots), class, release, channel, file, detail
 #
-# Environment (the incoming webhook URLs, kept in secrets; never printed):
+# Environment:
+#   GITHUB_REPOSITORY   named in the heading, because several repositories can post to the same channels
+# The incoming webhook URLs, kept in secrets and never printed:
 #   SLACK_WEBHOOK_TEAM  the channel for mismatches, which are treated as possible tampering
 #   SLACK_WEBHOOK_BOTS  the channel for conditions that need a look but are not confirmed mismatches
 #
@@ -24,6 +26,8 @@
 # Exits 1 on a usage error, a missing webhook for a destination that has alerts, or a post that failed (after trying
 # the other destination). Exits 0 otherwise, including when there are no alerts.
 
+# Named in the heading, because several repositories can post to the same channels
+REPOSITORY=${GITHUB_REPOSITORY:-unknown repository}
 MAX_ALERTS_PER_MESSAGE=15
 MAX_DETAIL_LENGTH=300
 
@@ -47,7 +51,7 @@ done
 
 # Prints the variables for one destination as the webhook's JSON payload, or nothing if it has no alerts.
 payload() {
-  cat "$@" | jq -Rn --arg destination "${DESTINATION}" --arg run "${RUN_URL}" \
+  cat "$@" | jq -Rn --arg destination "${DESTINATION}" --arg run "${RUN_URL}" --arg repository "${REPOSITORY}" \
     --argjson max "${MAX_ALERTS_PER_MESSAGE}" --argjson detailMax "${MAX_DETAIL_LENGTH}" '
     def clean: gsub("[\r\n\t]"; " ") | gsub("@"; "＠");
     def cut($n): if length > $n then .[:$n] + "…" else . end;
@@ -55,8 +59,8 @@ payload() {
     | if ($rows | length) == 0 then empty else
         ($rows | length) as $count
         | (if $destination == "team"
-           then "Release artifact integrity: possible tampering (\($count) alert(s))"
-           else "Release artifact integrity: needs a look (\($count) finding(s), none a confirmed mismatch)"
+           then "Release artifact integrity (\($repository | clean)): possible tampering (\($count) alert(s))"
+           else "Release artifact integrity (\($repository | clean)): needs a look (\($count) finding(s), none a confirmed mismatch)"
            end) as $heading
         | ($rows[:$max] | map("\(.[1]) \(.[2] | clean) \(.[3] | clean): \(.[4] | clean): \(.[5:] | join(" ") | clean | cut($detailMax))")) as $lines
         | { heading: $heading,

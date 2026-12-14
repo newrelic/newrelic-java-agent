@@ -9,6 +9,7 @@
 #   dest-dir     directory the artifacts are downloaded to
 #
 # Environment overrides:
+#   MAVEN_BASE_URL         the Maven group folder, without the artifactId (defaults to the New Relic agent group)
 #   ARTIFACT_NAME_PATTERN  extended regular expression; only artifacts in SHA256SUMS whose file name matches it are
 #                          downloaded (e.g. '^(newrelic-agent|newrelic-java)-[0-9.]+\.(jar|zip)$'). Defaults to all.
 #                          Verify the result with verify-release-artifacts.sh without --complete.
@@ -23,7 +24,7 @@ RELEASE_TAG=$1
 SUMS=$2/SHA256SUMS
 DEST_DIR=$3
 VERSION=${RELEASE_TAG#v}
-BASE_URL=https://repo1.maven.org/maven2/com/newrelic/agent/java
+BASE_URL=${MAVEN_BASE_URL:-https://repo1.maven.org/maven2/com/newrelic/agent/java}
 
 test -s "${SUMS}" || { echo "${SUMS} is missing or empty. Download it from the ${RELEASE_TAG} GitHub release."; exit 1; }
 mkdir -p "${DEST_DIR}"

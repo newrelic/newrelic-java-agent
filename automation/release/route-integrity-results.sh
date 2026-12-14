@@ -12,8 +12,10 @@
 #                the release reached Maven Central into NOTE), for summarize-integrity-results.sh
 #   alerts.tsv   one line per alert: destination (team or bots), class, release, channel, file, detail
 #
-# Alerts: MISMATCH, and GONE after the release reached Maven Central, go to team. ANOMALY, CHECK_FAILED, and MISSING
-# past its grace period go to bots. OK, NOTE, NO_BASELINE and PENDING never alert.
+# Alerts: MISMATCH, and GONE after the release reached Maven Central, go to team. So does the signed SHA256SUMS missing
+# from a release past its grace period, which is turned into a MISMATCH: without it nothing can be verified, and
+# removing it would hide tampering. ANOMALY, CHECK_FAILED, and the other MISSING findings past their grace periods go
+# to bots. OK, NOTE, NO_BASELINE and PENDING never alert.
 #
 # Grace periods (seconds), measured without any stored state:
 #   BASELINE_GRACE_SECONDS  the signed SHA256SUMS missing from the release, from when the release was published (2 hours)
@@ -66,10 +68,11 @@ alert() {
   printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "${RELEASE_TAG}" "$3" "$4" "$5" >> "${OUT_DIR}/alerts.tsv"
 }
 
-# pending_or_alert <class> <channel> <file> <detail> <since epoch> <grace seconds> <what the grace is measured from>
-# A MISSING finding is PENDING until the grace period has passed, then it goes to bots.
+# pending_or_alert <class> <destination> <channel> <file> <detail> <since epoch> <grace seconds> <what the grace is measured from>
+# A MISSING finding is PENDING until the grace period has passed, then it is an alert of the given class for the given
+# destination.
 pending_or_alert() {
-  local CLASS=$1 CHANNEL=$2 NAME=$3 DETAIL=$4 SINCE=$5 GRACE=$6 FROM=$7 ELAPSED
+  local CLASS=$1 DESTINATION=$2 CHANNEL=$3 NAME=$4 DETAIL=$5 SINCE=$6 GRACE=$7 FROM=$8 ELAPSED
   if [ -n "${SINCE}" ]; then
     ELAPSED=$((NOW - SINCE))
     if [ ${ELAPSED} -lt ${GRACE} ]; then
@@ -79,7 +82,7 @@ pending_or_alert() {
     DETAIL="${DETAIL} ($(hours ${ELAPSED}) h since ${FROM}, grace period is $(hours ${GRACE}) h)"
   fi
   emit "${CLASS}" "${CHANNEL}" "${NAME}" "${DETAIL}"
-  alert bots "${CLASS}" "${CHANNEL}" "${NAME}" "${DETAIL}"
+  alert "${DESTINATION}" "${CLASS}" "${CHANNEL}" "${NAME}" "${DETAIL}"
 }
 
 if [ ! -s "${RESULTS}" ]; then
@@ -102,13 +105,13 @@ while IFS=$'\t' read -r CLASS CHANNEL NAME DETAIL || [ -n "${CLASS}" ]; do
       fi ;;
     MISSING)
       case "${CHANNEL}" in
-        github) pending_or_alert "${CLASS}" "${CHANNEL}" "${NAME}" "${DETAIL}" "${PUBLISHED_AT}" "${BASELINE_GRACE_SECONDS}" "the release was published" ;;
-        maven) pending_or_alert "${CLASS}" "${CHANNEL}" "${NAME}" "${DETAIL}" "${PUBLISHED_AT}" "${MAVEN_GRACE_SECONDS}" "the release was published" ;;
+        github) pending_or_alert MISMATCH team "${CHANNEL}" "${NAME}" "${DETAIL}. Without it nothing in this release can be verified" "${PUBLISHED_AT}" "${BASELINE_GRACE_SECONDS}" "the release was published" ;;
+        maven) pending_or_alert "${CLASS}" bots "${CHANNEL}" "${NAME}" "${DETAIL}" "${PUBLISHED_AT}" "${MAVEN_GRACE_SECONDS}" "the release was published" ;;
         s3|cdn)
           if [ -z "${MAVEN_SINCE}" ]; then
             emit PENDING "${CHANNEL}" "${NAME}" "${DETAIL} (pending: the S3 copy waits for the release to reach Maven Central)"
           else
-            pending_or_alert "${CLASS}" "${CHANNEL}" "${NAME}" "${DETAIL}" "${MAVEN_SINCE}" "${S3_GRACE_SECONDS}" "it reached Maven Central"
+            pending_or_alert "${CLASS}" bots "${CHANNEL}" "${NAME}" "${DETAIL}" "${MAVEN_SINCE}" "${S3_GRACE_SECONDS}" "it reached Maven Central"
           fi ;;
         *)
           emit "${CLASS}" "${CHANNEL}" "${NAME}" "${DETAIL}"
