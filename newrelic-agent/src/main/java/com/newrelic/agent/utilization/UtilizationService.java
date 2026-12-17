@@ -97,8 +97,9 @@ public class UtilizationService extends AbstractService {
         ipAddress = Hostname.getIpAddress(agentConfig);
         isLinux = isLinuxOs();
         bootId = DataFetcher.getBootId();
-        dockerContainerId = detectDocker ? getDockerContainerId() : null;
+        String cgroupDockerContainerId = detectDocker ? getDockerContainerId() : null;
         ecsFargateDockerContainerId = detectAws ? getEcsFargateDockerContainerId() : null;
+        dockerContainerId = preferEcsContainerId(cgroupDockerContainerId, ecsFargateDockerContainerId);
         processorCount = DataFetcher.getLogicalProcessorCount();
         totalRamInMibFuture = executor.submit(DataFetcher.getTotalRamInMibCallable());
         configData = UtilizationConfig.createFromConfigService();
@@ -205,6 +206,15 @@ public class UtilizationService extends AbstractService {
 
     String getEcsFargateDockerContainerId() {
         return getDockerData().getDockerContainerIdForEcsFargate(isLinux);
+    }
+
+    /*
+     * On ECS awsvpc the cgroup/mountinfo id is the task's pause container, not the app container. The ECS task metadata
+     * DockerId is the app container, so prefer it when it is a full 64-character docker id. Fargate ids don't match
+     * that form and are left alone.
+     */
+    private String preferEcsContainerId(String cgroupId, String ecsId) {
+        return cgroupId != null && ecsId != null && !dockerData.isInvalidDockerValue(ecsId) ? ecsId : cgroupId;
     }
 
     class UtilizationTask implements Callable<UtilizationData> {
