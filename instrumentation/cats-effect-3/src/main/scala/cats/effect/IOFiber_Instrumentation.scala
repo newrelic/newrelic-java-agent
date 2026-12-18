@@ -29,6 +29,9 @@ private final class IOFiber_Instrumentation[A](private[this] val initMask: Int,
   def run(): Unit = {
     val fiberTokenEmpty = this.tokenAndRefCount.get() == null
     try {
+      // A suspended fiber leaves its token on the worker thread. Clear it so a fiber without a token does not inherit
+      // it, and so linking a fiber's token does not merge it with the previous fiber's transaction.
+      clearTxn()
       if (!fiberTokenEmpty) setThreadTokenAndRefCount(tokenAndRefCount)
       Weaver.callOriginal
     } finally {
