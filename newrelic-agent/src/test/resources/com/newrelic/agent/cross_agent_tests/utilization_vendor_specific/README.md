@@ -8,3 +8,13 @@ The Utilization tests ensure that the appropriate information is being gathered 
   - `expected_metrics`: Supportability metrics that are either expected or unexpected in a given case. If the `call_count` is 0 it should be asserted that the Supportability metric was not sent.
 
 As of [Metadata version 3](https://source.datanerd.us/agents/agent-specs/blob/c78cddeaa5fa23dce892b8c6da95b9f900636c35/Utilization.md) specs have been added for Azure, Google Cloud Platform, and Pivotal Cloud Foundry in addition to updates for AWS.
+
+## ECS (`ecs.json`)
+
+`ecs.json` covers how the docker `id` is chosen when running on Amazon ECS. On ECS EC2 with `awsvpc` networking, the id parsed from the cgroup/mountinfo belongs to the task's pause container, while the ECS task metadata endpoint returns the app container's `DockerId`. When both exist and the ECS id is a 64-character lowercase hex string, the ECS id is reported as the docker `id`. Otherwise the cgroup id is kept. The `ecs` vendor `ecsDockerId` is always the id returned by the metadata endpoint. These cases use the following additional fields:
+
+  - `config`: Agent configuration for the test, using `utilization.detect_docker` and `utilization.detect_aws`. A disabled `detect_aws` means the ECS metadata endpoint is not called.
+  - `input_cgroup_docker_id`: The docker container id the agent parsed from the cgroup/mountinfo, or `null` if none was found.
+  - `env_vars`: Environment variables set for the test. `ECS_CONTAINER_METADATA_URI_V4` (or `ECS_CONTAINER_METADATA_URI`) is the URL of the ECS task metadata endpoint, which is the key in `uri`.
+  - `uri`: The ECS task metadata endpoint, with the `DockerId` it returns in `response`.
+  - `expected_vendors_hash`: The expected `docker` and `ecs` entries in the vendors hash.
