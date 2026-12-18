@@ -23,8 +23,6 @@ public class MessagingTestServer extends NanoHTTPD {
     @Override
     @Trace(dispatcher = true)
     public Response serve(IHTTPSession session) {
-        Assert.assertNotNull(session.getHeaders().get("x-newrelic-id"));
-        Assert.assertNotNull(session.getHeaders().get("x-newrelic-transaction"));
         Response response = newFixedLengthResponse("<html><body><h1>Successful Response</h1>\n</body></html>\n");
 
         // MessageConsumer/Listener
@@ -43,7 +41,6 @@ public class MessagingTestServer extends NanoHTTPD {
                 .outboundHeaders(new ApiTestHelper.CustomResponseWrapper(response, HeaderType.MESSAGE))
                 .build());
 
-        Assert.assertNotNull(response.getHeader("NewRelicAppData"));
 
         return response;
     }

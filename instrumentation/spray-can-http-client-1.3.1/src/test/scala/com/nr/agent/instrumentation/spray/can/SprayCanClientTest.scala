@@ -135,14 +135,6 @@ class SprayCanClientTest extends ConnectionLevelApiDemo {
     assertExternalMetrics()
   }
 
-  @Test
-  def testConnectionCat() {
-    InstrumentationTestRunner.getIntrospector.clear()
-    connectionApiTransaction(true)
-    connectionApiTransaction(true)
-    connectionApiTransaction(true)
-  }
-
   @Trace(dispatcher = true, nameTransaction = true)
   def connectionApiTransaction(doCat: Boolean) {
     val resultFuture: Future[HttpResponse] = demoConnectionLevelApi(host, port, doCat)

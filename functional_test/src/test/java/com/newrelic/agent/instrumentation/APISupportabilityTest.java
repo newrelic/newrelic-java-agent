@@ -24,8 +24,6 @@ import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
-import test.newrelic.EnvironmentHolderSettingsGenerator;
-import test.newrelic.test.agent.EnvironmentHolder;
 
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -38,7 +36,6 @@ public class APISupportabilityTest implements TransactionStatsListener {
 
     private TransactionData data;
     private TransactionStats stats;
-    private static final String CONFIG_FILE = "configs/cross_app_tracing_test.yml";
     private static final ClassLoader CLASS_LOADER = APISupportabilityTest.class.getClassLoader();
 
     @Before
@@ -51,13 +48,6 @@ public class APISupportabilityTest implements TransactionStatsListener {
     @After
     public void after() {
         ServiceFactory.getTransactionService().removeTransactionStatsListener(this);
-    }
-
-    public EnvironmentHolder setupEnvironmentHolder(String environment) throws Exception {
-        EnvironmentHolderSettingsGenerator envHolderSettings = new EnvironmentHolderSettingsGenerator(CONFIG_FILE, environment, CLASS_LOADER);
-        EnvironmentHolder environmentHolder = new EnvironmentHolder(envHolderSettings);
-        environmentHolder.setupEnvironment();
-        return environmentHolder;
     }
 
     public static class TokenApiDispatcherTestClass {
@@ -224,108 +214,6 @@ public class APISupportabilityTest implements TransactionStatsListener {
     public static class NewRelicIgnoreNonDispatcherTestClass {
         public void getNewRelicIgnore() {
             NewRelic.ignoreTransaction();
-        }
-    }
-
-    public static class ProcessRequestMetadataDispatcherTestClass {
-        @Trace(dispatcher = true)
-        public void getProcessRequestMetadata() {
-            com.newrelic.api.agent.Transaction txn = NewRelic.getAgent().getTransaction();
-            String requestMetadata = txn.getRequestMetadata();
-            txn.processRequestMetadata(requestMetadata);
-        }
-    }
-
-    public static class ProcessRequestMetadataNonDispatcherTestClass {
-        public void getProcessRequestMetadata() {
-            com.newrelic.api.agent.Transaction txn = NewRelic.getAgent().getTransaction();
-            String requestMetadata = txn.getRequestMetadata();
-            txn.processRequestMetadata(requestMetadata);
-        }
-    }
-
-    public static class ProcessRequestMetadataDispatcherBridgeTestClass {
-        @Trace(dispatcher = true)
-        public void getProcessRequestMetadata() {
-            com.newrelic.api.agent.Transaction txn = AgentBridge.getAgent().getTransaction();
-            String requestMetadata = txn.getRequestMetadata();
-            txn.processRequestMetadata(requestMetadata);
-        }
-    }
-
-    public static class ProcessRequestMetadataNonDispatcherBridgeTestClass {
-        public void getProcessRequestMetadata() {
-            com.newrelic.api.agent.Transaction txn = AgentBridge.getAgent().getTransaction();
-            String requestMetadata = txn.getRequestMetadata();
-            txn.processRequestMetadata(requestMetadata);
-        }
-    }
-
-    public static class ProcessResponseMetadataDispatcherTestClass1 {
-        @Trace(dispatcher = true)
-        public void getProcessResponseMetadata() {
-            com.newrelic.api.agent.Transaction txn = NewRelic.getAgent().getTransaction();
-            String fakeResponseMetadata = txn.getRequestMetadata();
-            txn.processResponseMetadata(fakeResponseMetadata);
-        }
-    }
-
-    public static class ProcessResponseMetadataNonDispatcherTestClass1 {
-        public void getProcessResponseMetadata() {
-            com.newrelic.api.agent.Transaction txn = NewRelic.getAgent().getTransaction();
-            String fakeResponseMetadata = txn.getRequestMetadata();
-            txn.processResponseMetadata(fakeResponseMetadata);
-        }
-    }
-
-    public static class ProcessResponseMetadataDispatcherBridgeTestClass1 {
-        @Trace(dispatcher = true)
-        public void getProcessResponseMetadata() {
-            com.newrelic.api.agent.Transaction txn = AgentBridge.getAgent().getTransaction();
-            String fakeResponseMetadata = txn.getRequestMetadata();
-            txn.processResponseMetadata(fakeResponseMetadata);
-        }
-    }
-
-    public static class ProcessResponseMetadataNonDispatcherBridgeTestClass1 {
-        public void getProcessResponseMetadata() {
-            com.newrelic.api.agent.Transaction txn = AgentBridge.getAgent().getTransaction();
-            String fakeResponseMetadata = txn.getRequestMetadata();
-            txn.processResponseMetadata(fakeResponseMetadata);
-        }
-    }
-
-    public static class ProcessResponseMetadataDispatcherTestClass2 {
-        @Trace(dispatcher = true)
-        public void getProcessResponseMetadata() {
-            com.newrelic.api.agent.Transaction txn = NewRelic.getAgent().getTransaction();
-            String fakeResponseMetadata = txn.getRequestMetadata();
-            txn.processResponseMetadata(fakeResponseMetadata, getURI());
-        }
-    }
-
-    public static class ProcessResponseMetadataNonDispatcherTestClass2 {
-        public void getProcessResponseMetadata() {
-            com.newrelic.api.agent.Transaction txn = NewRelic.getAgent().getTransaction();
-            String fakeResponseMetadata = txn.getRequestMetadata();
-            txn.processResponseMetadata(fakeResponseMetadata, getURI());
-        }
-    }
-
-    public static class ProcessResponseMetadataDispatcherBridgeTestClass2 {
-        @Trace(dispatcher = true)
-        public void getProcessResponseMetadata() {
-            com.newrelic.api.agent.Transaction txn = AgentBridge.getAgent().getTransaction();
-            String fakeResponseMetadata = txn.getRequestMetadata();
-            txn.processResponseMetadata(fakeResponseMetadata, getURI());
-        }
-    }
-
-    public static class ProcessResponseMetadataNonDispatcherBridgeTestClass2 {
-        public void getProcessResponseMetadata() {
-            com.newrelic.api.agent.Transaction txn = AgentBridge.getAgent().getTransaction();
-            String fakeResponseMetadata = txn.getRequestMetadata();
-            txn.processResponseMetadata(fakeResponseMetadata, getURI());
         }
     }
 
@@ -834,198 +722,6 @@ public class APISupportabilityTest implements TransactionStatsListener {
 
         // Missing @Trace(dispatcher = true) means that we shouldn't capture API usage since the API did nothing
         Assert.assertNull(metricData.get(newRelicIgnoreMetric));
-    }
-
-    @Test
-    public void testProcessRequestMetadataDispatcherSupportabilityTracking() throws Exception {
-        // override default agent config to disabled distributed tracing and use CAT instead
-        EnvironmentHolder holder = setupEnvironmentHolder("cat_enabled_dt_disabled_test");
-
-        try {
-            retransformClass(ProcessRequestMetadataDispatcherTestClass.class.getName());
-
-            final String processRequestMetadataMetric = "Supportability/API/ProcessRequestMetadata/API";
-            new ProcessRequestMetadataDispatcherTestClass().getProcessRequestMetadata();
-
-            Map<String, Integer> metricData = InstrumentTestUtils.getAndClearMetricData();
-            Assert.assertNotNull(metricData.get(processRequestMetadataMetric));
-            Assert.assertEquals(Integer.valueOf(1), metricData.get(processRequestMetadataMetric));
-        } finally {
-            holder.close();
-        }
-    }
-
-    @Test
-    public void testProcessRequestMetadataNonDispatcherSupportabilityTracking() throws Exception {
-        retransformClass(ProcessRequestMetadataNonDispatcherTestClass.class.getName());
-
-        final String processRequestMetadataMetric = "Supportability/API/ProcessRequestMetadata/API";
-        new ProcessRequestMetadataNonDispatcherTestClass().getProcessRequestMetadata();
-
-        Map<String, Integer> metricData = InstrumentTestUtils.getAndClearMetricData();
-
-        // Missing @Trace(dispatcher = true) means that we shouldn't capture API usage since the API did nothing
-        Assert.assertNull(metricData.get(processRequestMetadataMetric));
-    }
-
-    @Test
-    public void testBridgeProcessRequestMetadataDispatcherSupportabilityTracking() throws Exception {
-        // override default agent config to disabled distributed tracing and use CAT instead
-        EnvironmentHolder holder = setupEnvironmentHolder("cat_enabled_dt_disabled_test");
-
-        try {
-            retransformClass(ProcessRequestMetadataDispatcherBridgeTestClass.class.getName());
-
-            final String processRequestMetadataMetric = "Supportability/API/ProcessRequestMetadata/API";
-            new ProcessRequestMetadataDispatcherBridgeTestClass().getProcessRequestMetadata();
-
-            Map<String, Integer> metricData = InstrumentTestUtils.getAndClearMetricData();
-            Assert.assertNotNull(metricData.get(processRequestMetadataMetric));
-            Assert.assertEquals(Integer.valueOf(1), metricData.get(processRequestMetadataMetric));
-        } finally {
-            holder.close();
-        }
-    }
-
-    @Test
-    public void testBridgeProcessRequestMetadataNonDispatcherSupportabilityTracking() throws Exception {
-        retransformClass(ProcessRequestMetadataNonDispatcherBridgeTestClass.class.getName());
-
-        final String processRequestMetadataMetric = "Supportability/API/ProcessRequestMetadata/API";
-        new ProcessRequestMetadataNonDispatcherBridgeTestClass().getProcessRequestMetadata();
-
-        Map<String, Integer> metricData = InstrumentTestUtils.getAndClearMetricData();
-
-        // Missing @Trace(dispatcher = true) means that we shouldn't capture API usage since the API did nothing
-        Assert.assertNull(metricData.get(processRequestMetadataMetric));
-    }
-
-    @Test
-    public void testProcessResponseMetadataDispatcherSupportabilityTracking1() throws Exception {
-        // override default agent config to disabled distributed tracing and use CAT instead
-        EnvironmentHolder holder = setupEnvironmentHolder("cat_enabled_dt_disabled_test");
-
-        try {
-            retransformClass(ProcessResponseMetadataDispatcherTestClass1.class.getName());
-
-            final String processResponseMetadataMetric = "Supportability/API/ProcessResponseMetadata/API";
-            new ProcessResponseMetadataDispatcherTestClass1().getProcessResponseMetadata();
-
-            Map<String, Integer> metricData = InstrumentTestUtils.getAndClearMetricData();
-            Assert.assertNotNull(metricData.get(processResponseMetadataMetric));
-            Assert.assertEquals(Integer.valueOf(1), metricData.get(processResponseMetadataMetric));
-        } finally {
-            holder.close();
-        }
-    }
-
-    @Test
-    public void testProcessResponseMetadataNonDispatcherSupportabilityTracking1() throws Exception {
-        retransformClass(ProcessResponseMetadataNonDispatcherTestClass1.class.getName());
-
-        final String processResponseMetadataMetric = "Supportability/API/ProcessResponseMetadata/API";
-        new ProcessResponseMetadataNonDispatcherTestClass1().getProcessResponseMetadata();
-
-        Map<String, Integer> metricData = InstrumentTestUtils.getAndClearMetricData();
-
-        // Missing @Trace(dispatcher = true) means that we shouldn't capture API usage since the API did nothing
-        Assert.assertNull(metricData.get(processResponseMetadataMetric));
-    }
-
-    @Test
-    public void testBridgeProcessResponseMetadataDispatcherSupportabilityTracking1() throws Exception {
-        // override default agent config to disabled distributed tracing and use CAT instead
-        EnvironmentHolder holder = setupEnvironmentHolder("cat_enabled_dt_disabled_test");
-
-        try {
-            retransformClass(ProcessResponseMetadataDispatcherBridgeTestClass1.class.getName());
-
-            final String processResponseMetadataMetric = "Supportability/API/ProcessResponseMetadata/API";
-            new ProcessResponseMetadataDispatcherBridgeTestClass1().getProcessResponseMetadata();
-
-            Map<String, Integer> metricData = InstrumentTestUtils.getAndClearMetricData();
-            Assert.assertNotNull(metricData.get(processResponseMetadataMetric));
-            Assert.assertEquals(Integer.valueOf(1), metricData.get(processResponseMetadataMetric));
-        } finally {
-            holder.close();
-        }
-    }
-
-    @Test
-    public void testBridgeProcessResponseMetadataNonDispatcherSupportabilityTracking1() throws Exception {
-        retransformClass(ProcessResponseMetadataNonDispatcherBridgeTestClass1.class.getName());
-
-        final String processResponseMetadataMetric = "Supportability/API/ProcessResponseMetadata/API";
-        new ProcessResponseMetadataNonDispatcherBridgeTestClass1().getProcessResponseMetadata();
-
-        Map<String, Integer> metricData = InstrumentTestUtils.getAndClearMetricData();
-
-        // Missing @Trace(dispatcher = true) means that we shouldn't capture API usage since the API did nothing
-        Assert.assertNull(metricData.get(processResponseMetadataMetric));
-    }
-
-    @Test
-    public void testProcessResponseMetadataDispatcherSupportabilityTracking2() throws Exception {
-        // override default agent config to disabled distributed tracing and use CAT instead
-        EnvironmentHolder holder = setupEnvironmentHolder("cat_enabled_dt_disabled_test");
-
-        try {
-            retransformClass(ProcessResponseMetadataDispatcherTestClass2.class.getName());
-
-            final String processResponseMetadataMetric = "Supportability/API/ProcessResponseMetadata/API";
-            new ProcessResponseMetadataDispatcherTestClass2().getProcessResponseMetadata();
-
-            Map<String, Integer> metricData = InstrumentTestUtils.getAndClearMetricData();
-            Assert.assertNotNull(metricData.get(processResponseMetadataMetric));
-            Assert.assertEquals(Integer.valueOf(1), metricData.get(processResponseMetadataMetric));
-        } finally {
-            holder.close();
-        }
-    }
-
-    @Test
-    public void testProcessResponseMetadataNonDispatcherSupportabilityTracking2() throws Exception {
-        retransformClass(ProcessResponseMetadataNonDispatcherTestClass2.class.getName());
-
-        final String processResponseMetadataMetric = "Supportability/API/ProcessResponseMetadata/API";
-        new ProcessResponseMetadataNonDispatcherTestClass2().getProcessResponseMetadata();
-
-        Map<String, Integer> metricData = InstrumentTestUtils.getAndClearMetricData();
-
-        // Missing @Trace(dispatcher = true) means that we shouldn't capture API usage since the API did nothing
-        Assert.assertNull(metricData.get(processResponseMetadataMetric));
-    }
-
-    @Test
-    public void testBridgeProcessResponseMetadataDispatcherSupportabilityTracking2() throws Exception {
-        // override default agent config to disabled distributed tracing and use CAT instead
-        EnvironmentHolder holder = setupEnvironmentHolder("cat_enabled_dt_disabled_test");
-
-        try {
-            retransformClass(ProcessResponseMetadataDispatcherBridgeTestClass2.class.getName());
-
-            final String processResponseMetadataMetric = "Supportability/API/ProcessResponseMetadata/API";
-            new ProcessResponseMetadataDispatcherBridgeTestClass2().getProcessResponseMetadata();
-
-            Map<String, Integer> metricData = InstrumentTestUtils.getAndClearMetricData();
-            Assert.assertNotNull(metricData.get(processResponseMetadataMetric));
-            Assert.assertEquals(Integer.valueOf(1), metricData.get(processResponseMetadataMetric));
-        } finally {
-            holder.close();
-        }
-    }
-
-    @Test
-    public void testBridgeProcessResponseMetadataNonDispatcherSupportabilityTracking2() throws Exception {
-        retransformClass(ProcessResponseMetadataNonDispatcherBridgeTestClass2.class.getName());
-
-        final String processResponseMetadataMetric = "Supportability/API/ProcessResponseMetadata/API";
-        new ProcessResponseMetadataNonDispatcherBridgeTestClass2().getProcessResponseMetadata();
-
-        Map<String, Integer> metricData = InstrumentTestUtils.getAndClearMetricData();
-
-        // Missing @Trace(dispatcher = true) means that we shouldn't capture API usage since the API did nothing
-        Assert.assertNull(metricData.get(processResponseMetadataMetric));
     }
 
     @Test

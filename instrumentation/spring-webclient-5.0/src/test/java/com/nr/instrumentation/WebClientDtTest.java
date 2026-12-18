@@ -74,7 +74,7 @@ public class WebClientDtTest {
         // transaction
         String txName = "OtherTransaction/Custom/com.nr.instrumentation.WebClientDtTest/makeDtRequest";
         assertEquals(2, introspector.getFinishedTransactionCount(
-                TIMEOUT)); // One transaction is the one we care about and the other is the server-side CAT tx
+                TIMEOUT)); // One transaction is the one we care about and the other is the server-side tx
         Collection<String> names = introspector.getTransactionNames();
         assertEquals(2, names.size());
         assertTrue(names.contains(server.getServerTransactionName()));
@@ -103,7 +103,7 @@ public class WebClientDtTest {
         // transaction
         String txName = "OtherTransaction/Custom/com.nr.instrumentation.WebClientDtTest/makeBaseUrlDtRequest";
         assertEquals(2, introspector.getFinishedTransactionCount(
-                TIMEOUT)); // One transaction is the one we care about and the other is the server-side CAT tx
+                TIMEOUT)); // One transaction is the one we care about and the other is the server-side tx
         Collection<String> names = introspector.getTransactionNames();
         assertEquals(2, names.size());
         assertTrue(names.contains(server.getServerTransactionName()));

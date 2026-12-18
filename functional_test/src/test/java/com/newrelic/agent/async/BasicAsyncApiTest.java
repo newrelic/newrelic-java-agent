@@ -509,7 +509,6 @@ public class BasicAsyncApiTest extends AsyncTest {
                 } catch (InterruptedException e) {
                     throw new RuntimeException(e);
                 }
-                Assert.assertNotNull(Transaction.getTransaction().getCrossProcessTransactionState().getTripId());
             }
         };
 
