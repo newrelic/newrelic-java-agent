@@ -79,7 +79,7 @@ public class HttpCommonsTest {
         HttpURLConnection httpConn = (HttpURLConnection) ENDPOINT.toURL().openConnection();
 
         httpConn.setRequestMethod("PUT");
-        httpConn.setRequestProperty(HttpTestServer.DO_CAT, "false");
+        httpConn.setRequestProperty(HttpTestServer.SET_TRANSACTION_NAME, "false");
 
         httpConn.getResponseCode();
     }

@@ -7,7 +7,6 @@
 
 package com.nr.agent.instrumentation.playws;
 
-import com.newrelic.agent.introspec.CatHelper;
 import com.newrelic.agent.introspec.ExternalRequest;
 import com.newrelic.agent.introspec.InstrumentationTestConfig;
 import com.newrelic.agent.introspec.InstrumentationTestRunner;
@@ -42,63 +41,6 @@ import static org.junit.Assert.assertTrue;
 public class PlayAsyncHttpClientTests {
     @ClassRule
     public static HttpServerRule server = new HttpServerRule();
-
-    @Test
-    public void testCat() throws Exception {
-        Introspector introspector = InstrumentationTestRunner.getIntrospector();
-        URI endpoint = server.getEndPoint();
-        String host = endpoint.getHost();
-        final CountDownLatch latch = new CountDownLatch(1);
-        final AtomicInteger result = new AtomicInteger();
-
-        makeAsyncRequest(endpoint.toURL().toString(), new ResponseRunnable() {
-            @Override
-            public void onResponse(StandaloneWSResponse standaloneWSResponse) {
-                result.set(standaloneWSResponse.status());
-                latch.countDown();
-            }
-        });
-
-        latch.await(30, TimeUnit.SECONDS);
-        assertEquals(200, result.get());
-
-        // transaction
-        String txName = "OtherTransaction/Custom/com.nr.agent.instrumentation.playws.PlayAsyncHttpClientTests/makeAsyncRequest";
-        assertEquals(2, introspector.getFinishedTransactionCount(TimeUnit.SECONDS.toMillis(30)));
-        Collection<String> names = introspector.getTransactionNames();
-        assertEquals(2, names.size());
-        assertTrue(names.contains(server.getServerTransactionName()));
-        assertTrue(names.contains(txName));
-
-        // scoped metrics
-        assertEquals(1, MetricsHelper.getScopedMetricCount(txName, "ExternalTransaction/" + host + "/"
-                + server.getCrossProcessId() + "/" + server.getServerTransactionName()));
-        assertEquals(1, MetricsHelper.getScopedMetricCount(txName,
-                "Java/com.nr.agent.instrumentation.playws.PlayAsyncHttpClientTests/makeAsyncRequest"));
-
-        // unscoped metrics
-        assertEquals(1, MetricsHelper.getUnscopedMetricCount("ExternalTransaction/" + host + "/"
-                + server.getCrossProcessId() + "/" + server.getServerTransactionName()));
-        assertEquals(1, MetricsHelper.getUnscopedMetricCount("External/" + host + "/all"));
-        assertEquals(1, MetricsHelper.getUnscopedMetricCount("External/all"));
-        assertEquals(1, MetricsHelper.getUnscopedMetricCount("External/allOther"));
-
-        // events
-        Collection<TransactionEvent> transactionEvents = introspector.getTransactionEvents(txName);
-        assertEquals(1, transactionEvents.size());
-        TransactionEvent transactionEvent = transactionEvents.iterator().next();
-        assertEquals(1, transactionEvent.getExternalCallCount());
-        assertTrue(transactionEvent.getExternalDurationInSec() > 0);
-
-        CatHelper.verifyOneSuccessfulCat(introspector, txName);
-
-        // external request information
-        Collection<ExternalRequest> externalRequests = introspector.getExternalRequests(txName);
-        assertEquals(1, externalRequests.size());
-        ExternalRequest externalRequest = externalRequests.iterator().next();
-        assertEquals(1, externalRequest.getCount());
-        assertEquals(host, externalRequest.getHostname());
-    }
 
     @Test
     public void testSuccess() throws Exception {

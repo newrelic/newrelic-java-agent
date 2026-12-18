@@ -7,7 +7,6 @@
 
 import app.TestClient;
 import app.TestServer;
-import com.newrelic.agent.introspec.CatHelper;
 import com.newrelic.agent.introspec.ErrorEvent;
 import com.newrelic.agent.introspec.InstrumentationTestConfig;
 import com.newrelic.agent.introspec.InstrumentationTestRunner;
@@ -58,7 +57,6 @@ public class GrpcErrorsTest {
 
         Introspector introspector = InstrumentationTestRunner.getIntrospector();
         Collection<ErrorEvent> errorEvents = introspector.getErrorEvents();
-        CatHelper.verifyOneSuccessfulCat(introspector, clientTxName, serverTxName);
 
         // Even though gRPC errors are disabled this will still generate an error event
         // because the uncaught exception triggers the agent's built-in error capture
@@ -79,10 +77,8 @@ public class GrpcErrorsTest {
 
         Introspector introspector = InstrumentationTestRunner.getIntrospector();
         Collection<ErrorEvent> errorEvents = introspector.getErrorEvents();
-        CatHelper.verifyOneSuccessfulCat(introspector, clientTxName, serverTxName);
 
         // Disabling the gRPC error capture prevents error events from being created
         assertEquals(0, errorEvents.size());
     }
-
 }

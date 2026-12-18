@@ -14,11 +14,10 @@ import java.net.URISyntaxException;
 import com.newrelic.agent.introspec.internal.HttpServerLocator;
 
 /**
- * This can be used to test external calls with or without cat.
+ * This can be used to test external calls with or without a transaction on the server.
  * 
  * In a unit test, get the HttpTestServer from the {@link HttpServerLocator} using the createAndStart method. Get URI
- * for your connection using getEndPoint. Then make your request to that endpoint. In order for CAT to be successful,
- * you must make the appropriate CAT calls like you are instrumenting an external request in the framework or your test.
+ * for your connection using getEndPoint. Then make your request to that endpoint.
  */
 public interface HttpTestServer extends Closeable {
     /**
@@ -27,17 +26,16 @@ public interface HttpTestServer extends Closeable {
     String SLEEP_MS_HEADER_KEY = "sleep-time";
 
     /**
-     * By default the server will reply with the proper cat headers.
-     * Set this header to false to disable cat headers in the response.<br/>
-     * This is useful for testing external (non-cat) http servers.
+     * By default the server names the transaction and registers the request.
+     * Set this header to false to skip that, which is useful for testing external http servers.
      */
-    String DO_CAT = "do-cat";
+    String SET_TRANSACTION_NAME = "set-transaction-name";
 
     /**
-     * By default the server will not attempt to read better cat headers.
-     * Set this header to true to enable better cat header parsing.
+     * By default the server will not accept distributed trace payloads.
+     * Set this header to true to accept the incoming distributed trace payload.
      */
-    String DO_BETTER_CAT = "do-better-cat";
+    String ACCEPT_DISTRIBUTED_TRACE_PAYLOAD = "accept-distributed-trace-payload";
 
     /**
      * Set this url parameter to *not* start a transaction within the test server
@@ -51,7 +49,4 @@ public interface HttpTestServer extends Closeable {
     URI getEndPoint() throws URISyntaxException;
 
     String getServerTransactionName();
-
-    String getCrossProcessId();
-
 }

@@ -256,7 +256,7 @@ public class SpanParentTest {
             myURL = new URL("http://localhost:" + port);
             HttpUriRequest request = RequestBuilder.get()
                     .setUri(myURL.toURI())
-                    .setHeader(HttpTestServer.DO_BETTER_CAT, Boolean.toString(doBetterCAT))
+                    .setHeader(HttpTestServer.ACCEPT_DISTRIBUTED_TRACE_PAYLOAD, Boolean.toString(doBetterCAT))
                     .build();
 
             CloseableHttpClient httpclient = HttpClients.createDefault();

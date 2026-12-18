@@ -10,11 +10,9 @@ package com.newrelic.agent.introspec.internal;
 import com.newrelic.agent.HeadersUtil;
 import com.newrelic.agent.bridge.AgentBridge;
 import com.newrelic.agent.introspec.HttpTestServer;
-import com.newrelic.agent.service.ServiceFactory;
 import com.newrelic.api.agent.ExtendedRequest;
 import com.newrelic.api.agent.HeaderType;
 import com.newrelic.api.agent.NewRelic;
-import com.newrelic.api.agent.OutboundHeaders;
 import com.newrelic.api.agent.Trace;
 import com.newrelic.api.agent.Transaction;
 import com.newrelic.api.agent.TransactionNamePriority;
@@ -92,36 +90,29 @@ class HttpTestServerImpl extends NanoHTTPD implements HttpTestServer {
             }
         }
 
-        boolean doCat = true;
-        if (incomingHeaders.containsKey(DO_CAT)) {
+        boolean setTransactionName = true;
+        if (incomingHeaders.containsKey(SET_TRANSACTION_NAME)) {
             try {
-                doCat = Boolean.parseBoolean(incomingHeaders.remove(DO_CAT));
+                setTransactionName = Boolean.parseBoolean(incomingHeaders.remove(SET_TRANSACTION_NAME));
             } catch (Exception e) {
                 e.printStackTrace();
             }
         }
 
-        if (Boolean.parseBoolean(incomingHeaders.get(DO_BETTER_CAT)) && AgentBridge.getAgent().getTransaction(false) != null) {
+        if (Boolean.parseBoolean(incomingHeaders.get(ACCEPT_DISTRIBUTED_TRACE_PAYLOAD)) && AgentBridge.getAgent().getTransaction(false) != null) {
             String tracePayload = incomingHeaders.get(HeadersUtil.NEWRELIC_TRACE_HEADER);
             if (tracePayload != null) {
                 NewRelic.getAgent().getTransaction().acceptDistributedTracePayload(tracePayload);
             }
         }
 
-        if (doCat && AgentBridge.getAgent().getTransaction(false) != null) {
+        if (setTransactionName && AgentBridge.getAgent().getTransaction(false) != null) {
             Transaction tx = NewRelic.getAgent().getTransaction();
             tx.setTransactionName(TransactionNamePriority.CUSTOM_HIGH, true, "Custom", "ExternalHTTPServer");
             tx.setWebRequest(new RequestWrapper(session));
 
-            Response res = newFixedLengthResponse("<html><body><h1>SuccessfulResponse</h1>\n</body></html>\n");
-
-            // outbound cat
-            com.newrelic.agent.Transaction.getTransaction().getCrossProcessTransactionState()
-                    .processOutboundResponseHeaders(new OutboundWrapper(res), -1L);
-            return res;
-        } else {
-            return newFixedLengthResponse("<html><body><h1>SuccessfulResponse</h1>\n</body></html>\n");
         }
+        return newFixedLengthResponse("<html><body><h1>SuccessfulResponse</h1>\n</body></html>\n");
     }
 
     @Override
@@ -138,26 +129,6 @@ class HttpTestServerImpl extends NanoHTTPD implements HttpTestServer {
     public void close() {
         shutdown();
     }
-
-    static class OutboundWrapper implements OutboundHeaders {
-
-        private final Response delegate;
-
-        public OutboundWrapper(Response request) {
-            this.delegate = request;
-        }
-
-        @Override
-        public void setHeader(String name, String value) {
-            delegate.addHeader(name, value);
-        }
-
-        @Override
-        public HeaderType getHeaderType() {
-            return HeaderType.HTTP;
-        }
-    }
-
 
     static class RequestWrapper extends ExtendedRequest {
         private IHTTPSession session;
@@ -217,10 +188,6 @@ class HttpTestServerImpl extends NanoHTTPD implements HttpTestServer {
     @Override
     public String getServerTransactionName() {
         return "WebTransaction/Custom/ExternalHTTPServer";
-    }
-
-    public String getCrossProcessId() {
-        return ServiceFactory.getConfigService().getDefaultAgentConfig().getCrossProcessConfig().getCrossProcessId();
     }
 
 }

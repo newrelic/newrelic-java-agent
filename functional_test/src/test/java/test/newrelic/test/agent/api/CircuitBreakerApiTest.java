@@ -26,7 +26,6 @@ import com.newrelic.api.agent.MessageProduceParameters;
 import com.newrelic.api.agent.NewRelic;
 import com.newrelic.api.agent.QueryConverter;
 import com.newrelic.api.agent.Trace;
-import com.newrelic.api.agent.TracedMethod;
 import org.apache.http.client.methods.HttpUriRequest;
 import org.apache.http.client.methods.RequestBuilder;
 import org.bson.BsonBoolean;
@@ -139,48 +138,6 @@ public class CircuitBreakerApiTest implements TransactionListener {
         Assert.assertNull(rootTracer);
     }
 
-    /* External/CAT - FIT to Public API */
-
-    @Test
-    public void testExternalCatAPI() {
-        tripCircuitBreaker();
-        runTestExternalCatAPI();
-        Transaction.clearTransaction();
-    }
-
-    @Trace(dispatcher = true)
-    private void runTestExternalCatAPI() {
-
-        URL myURL = null;
-        try {
-            Thread.sleep(1000);
-            myURL = new URL("http://localhost:8080");
-            HttpUriRequest request = RequestBuilder.get().setUri(myURL.toURI()).build();
-
-            ApiTestHelper.OutboundWrapper outboundWrapper = new ApiTestHelper.OutboundWrapper(request, HeaderType.HTTP);
-            TracedMethod tracedMethod = NewRelic.getAgent().getTracedMethod();
-            tracedMethod.addOutboundRequestHeaders(outboundWrapper);
-
-            Assert.assertTrue(request.getHeaders("X-NewRelic-ID").length == 0);
-
-            ApiTestHelper.DummyRequest incomingRequest = new ApiTestHelper.DummyRequest(HeaderType.HTTP);
-            ApiTestHelper.DummyResponse response = new ApiTestHelper.DummyResponse(HeaderType.HTTP);
-
-            NewRelic.getAgent().getTransaction().setWebRequest(incomingRequest);
-            NewRelic.getAgent().getTransaction().setWebResponse(response);
-            NewRelic.getAgent().getTransaction().addOutboundResponseHeaders();
-            NewRelic.getAgent().getTransaction().markResponseSent();
-
-            Assert.assertFalse(response.didSetHeader());
-            Tracer rootTracer = Transaction.getTransaction().getRootTracer();
-            Assert.assertNull(rootTracer);
-
-        } catch (Exception e) {
-            e.printStackTrace();
-            Assert.fail();
-        }
-    }
-
     /* Datastore - FIT to Public API */
 
     @Test
@@ -287,8 +244,6 @@ public class CircuitBreakerApiTest implements TransactionListener {
                     .outboundHeaders(outboundRequestWrapper)
                     .build());
 
-            Assert.assertTrue(request.getHeaders("NewRelicID").length == 0);
-            Assert.assertTrue(request.getHeaders("NewRelicTransaction").length == 0);
 
             // MessageConsumer/Listener (serverside)
             ApiTestHelper.DummyRequest inboundRequest = new ApiTestHelper.DummyRequest(HeaderType.MESSAGE);
@@ -360,19 +315,6 @@ public class CircuitBreakerApiTest implements TransactionListener {
 
         com.newrelic.api.agent.Transaction noOpTransaction = NewRelic.getAgent().getTransaction();
         Assert.assertNotNull(noOpTransaction);
-    }
-
-    @Test
-    public void testCAT() throws Exception {
-        tripCircuitBreaker();
-
-        // Invocation point starts a transaction. We want to test NoOpTransaction in
-        // action.
-        Transaction.clearTransaction();
-        NewRelic.getAgent().getTransaction().processRequestMetadata("123456");
-
-        Assert.assertNull(NewRelic.getAgent().getTransaction().getResponseMetadata());
-        Assert.assertNull(NewRelic.getAgent().getTransaction().getRequestMetadata());
     }
 
     private void tripCircuitBreaker() {

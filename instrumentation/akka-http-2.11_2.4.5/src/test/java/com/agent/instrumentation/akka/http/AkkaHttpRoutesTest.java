@@ -7,14 +7,10 @@
 
 package com.agent.instrumentation.akka.http;
 
-import com.jayway.restassured.response.Headers;
-import com.jayway.restassured.response.ValidatableResponse;
-import com.newrelic.agent.HeadersUtil;
 import com.newrelic.agent.introspec.InstrumentationTestConfig;
 import com.newrelic.agent.introspec.InstrumentationTestRunner;
 import com.newrelic.agent.introspec.Introspector;
 import com.newrelic.agent.introspec.TransactionEvent;
-import com.newrelic.agent.util.Obfuscator;
 import com.newrelic.test.marker.*;
 import org.junit.Assert;
 import org.junit.Rule;
@@ -22,7 +18,6 @@ import org.junit.Test;
 import org.junit.experimental.categories.Category;
 import org.junit.runner.RunWith;
 
-import java.io.UnsupportedEncodingException;
 import java.util.Collection;
 import java.util.UUID;
 
@@ -220,52 +215,6 @@ public class AkkaHttpRoutesTest {
                 .get("/simple/route/future?query=value")
                 .then()
                 .body(containsString("Simple Route Future"));
-
-        Introspector introspector = InstrumentationTestRunner.getIntrospector();
-        Assert.assertEquals(1, introspector.getFinishedTransactionCount(TIMEOUT));
-        Assert.assertTrue(introspector.getTransactionNames().toString(),
-                introspector.getTransactionNames().contains(getTransactionPrefix() + "/simple/route/future"));
-
-        Collection<TransactionEvent> transactionEvents = introspector.getTransactionEvents(introspector.getTransactionNames().toArray()[0].toString());
-        assertResponseCodeOnTxEvents(transactionEvents, 1, "200");
-    }
-
-    @Test
-    public void testSimpleRouteCAT() throws UnsupportedEncodingException {
-        String idHeader = Obfuscator.obfuscateNameUsingKey("1xyz234#1xyz3333", "cafebabedeadbeef8675309babecafe1beefdead");
-
-        ValidatableResponse response = given()
-                .header(HeadersUtil.NEWRELIC_ID_HEADER, idHeader)
-                .baseUri("http://localhost:" + server.getPort()).when()
-                .get("/simple/route?query=value")
-                .then()
-                .body(containsString("Simple Route"));
-
-        Headers responseHeaders = response.extract().headers();
-        Assert.assertTrue(responseHeaders.hasHeaderWithName(HeadersUtil.NEWRELIC_APP_DATA_HEADER));
-
-        Introspector introspector = InstrumentationTestRunner.getIntrospector();
-        Assert.assertEquals(1, introspector.getFinishedTransactionCount(TIMEOUT));
-        Assert.assertTrue(introspector.getTransactionNames().toString(),
-                introspector.getTransactionNames().contains(getTransactionPrefix() + "/simple/route"));
-
-        Collection<TransactionEvent> transactionEvents = introspector.getTransactionEvents(introspector.getTransactionNames().toArray()[0].toString());
-        assertResponseCodeOnTxEvents(transactionEvents, 1, "200");
-    }
-
-    @Test
-    public void testSimpleRouteFutureCAT() throws UnsupportedEncodingException {
-        String idHeader = Obfuscator.obfuscateNameUsingKey("1xyz234#1xyz3333", "cafebabedeadbeef8675309babecafe1beefdead");
-
-        ValidatableResponse response = given()
-                .header(HeadersUtil.NEWRELIC_ID_HEADER, idHeader)
-                .baseUri("http://localhost:" + server.getPort()).when()
-                .get("/simple/route/future?query=value")
-                .then()
-                .body(containsString("Simple Route Future"));
-
-        Headers responseHeaders = response.extract().headers();
-        Assert.assertTrue(responseHeaders.hasHeaderWithName(HeadersUtil.NEWRELIC_APP_DATA_HEADER));
 
         Introspector introspector = InstrumentationTestRunner.getIntrospector();
         Assert.assertEquals(1, introspector.getFinishedTransactionCount(TIMEOUT));

@@ -133,16 +133,6 @@ public class CrossProcessAndSyntheticsConfigTest {
         testConfig(makeYmlFilePath("newrelicWithBrowserMonitoringNotSpecified.yml"), true, true);
     }
 
-    @Test
-    public void testConfig4() throws Exception {
-        testConfig(makeYmlFilePath("newrelicWithCrossAppTracingFalse.yml"), false, true);
-    }
-
-    @Test
-    public void testConfig5() throws Exception {
-        testConfig(makeYmlFilePath("newrelicWithCrossAppTracingNotSpecified.yml"), false, true);
-    }
-
     // The "expected value" arguments are all about the newrelic.yml. We're not varying the collector JSON here.
     public void testConfig(String ymlFilePath, boolean expectedValueOfCatEnable, boolean expectedValueOfBrowserEnabled)
             throws Exception {

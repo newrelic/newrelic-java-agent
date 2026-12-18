@@ -7,7 +7,6 @@
 
 package com.nr.vertx.instrumentation;
 
-import com.newrelic.agent.introspec.CatHelper;
 import com.newrelic.agent.introspec.ExternalRequest;
 import com.newrelic.agent.introspec.HttpTestServer;
 import com.newrelic.agent.introspec.InstrumentationTestConfig;
@@ -132,101 +131,6 @@ public class VertxClientTest {
                         })
                 .onFailure(err -> latch.countDown());
         latch.await();
-    }
-
-    @Test
-    public void testCat() throws Exception {
-        try (HttpTestServer httpServer = HttpServerLocator.createAndStart()) {
-            cat(httpServer);
-
-            Introspector introspector = InstrumentationTestRunner.getIntrospector();
-            String host = httpServer.getEndPoint().getHost();
-            String txName =
-                    "OtherTransaction/Custom/com.nr.vertx.instrumentation.VertxClientTest/cat";
-            assertEquals(2, introspector.getFinishedTransactionCount(250));
-            Collection<String> names = introspector.getTransactionNames();
-            assertEquals(2, names.size());
-            assertTrue(names.contains(httpServer.getServerTransactionName()));
-            assertTrue(names.contains(txName));
-
-            // scoped metrics
-            assertEquals(
-                    1,
-                    MetricsHelper.getScopedMetricCount(
-                            txName,
-                            "ExternalTransaction/"
-                                    + host
-                                    + "/"
-                                    + httpServer.getCrossProcessId()
-                                    + "/"
-                                    + httpServer.getServerTransactionName()));
-            assertEquals(
-                    1,
-                    MetricsHelper.getScopedMetricCount(
-                            txName, "Java/com.nr.vertx.instrumentation.VertxClientTest/cat"));
-
-            // unscoped metrics
-            assertEquals(
-                    1,
-                    MetricsHelper.getUnscopedMetricCount(
-                            "ExternalTransaction/"
-                                    + host
-                                    + "/"
-                                    + httpServer.getCrossProcessId()
-                                    + "/"
-                                    + httpServer.getServerTransactionName()));
-            assertEquals(
-                    1, MetricsHelper.getUnscopedMetricCount("External/" + host + "/all"));
-            assertEquals(1, MetricsHelper.getUnscopedMetricCount("External/all"));
-            assertEquals(1, MetricsHelper.getUnscopedMetricCount("External/allOther"));
-
-            // events
-            Collection<TransactionEvent> transactionEvents =
-                    introspector.getTransactionEvents(txName);
-            assertEquals(1, transactionEvents.size());
-            TransactionEvent transactionEvent = transactionEvents.iterator().next();
-            assertEquals(1, transactionEvent.getExternalCallCount());
-            assertTrue(transactionEvent.getExternalDurationInSec() > 0);
-
-            CatHelper.verifyOneSuccessfulCat(introspector, txName);
-
-            Collection<ExternalRequest> externalRequests =
-                    introspector.getExternalRequests(txName);
-            assertEquals(1, externalRequests.size());
-            ExternalRequest externalRequest = externalRequests.iterator().next();
-            assertEquals(1, externalRequest.getCount());
-            assertEquals(host, externalRequest.getHostname());
-        }
-    }
-
-    @Trace(dispatcher = true)
-    public void cat(HttpTestServer httpServer) throws Exception {
-        try {
-            CountDownLatch latch = new CountDownLatch(1);
-            HttpClient httpClient = vertx.createHttpClient();
-            httpClient
-                    .request(
-                            HttpMethod.GET,
-                            httpServer.getEndPoint().getPort(),
-                            httpServer.getEndPoint().getHost(),
-                            "/")
-                    .onSuccess(
-                            request -> {
-                                request.putHeader(HttpTestServer.DO_CAT, "true");
-                                request.send()
-                                        .onSuccess(
-                                                response -> {
-                                                    NewRelic.addCustomParameter(
-                                                            "responseHandler", "true");
-                                                    latch.countDown();
-                                                })
-                                        .onFailure(err -> latch.countDown());
-                            })
-                    .onFailure(err -> latch.countDown());
-            latch.await();
-        } finally {
-            httpServer.shutdown();
-        }
     }
 
     @Test

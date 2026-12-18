@@ -11,18 +11,14 @@ import java.util
 import java.util.concurrent.TimeUnit
 import org.apache.pekko.actor.ActorSystem
 import org.apache.pekko.http.scaladsl.Http
-import org.apache.pekko.http.scaladsl.model.headers.RawHeader
 import org.apache.pekko.http.scaladsl.model.{HttpHeader, HttpRequest, HttpResponse}
 import org.apache.pekko.stream.{ActorMaterializer, Materializer}
-import com.newrelic.agent.HeadersUtil
 import com.newrelic.agent.introspec._
-import com.newrelic.agent.util.Obfuscator
 import com.newrelic.api.agent.Trace
 import org.junit.Assert.{assertNotNull, assertTrue}
 import org.junit.runner.RunWith
 import org.junit.{Assert, Test}
 
-import scala.concurrent.duration.DurationInt
 import scala.concurrent.{Await, Future}
 
 @RunWith(classOf[InstrumentationTestRunner])
@@ -85,99 +81,6 @@ class PekkoHttpCoreTest {
     val introspector: Introspector = InstrumentationTestRunner.getIntrospector
     awaitFinishedTx(introspector, 1)
     playServer.stop()
-    Assert.assertEquals(1, introspector.getFinishedTransactionCount())
-    val txName = introspector.getTransactionNames.iterator.next
-    Assert.assertEquals("WebTransaction/PekkoHttpCore/pekkoHandler", txName)
-  }
-
-  @Test
-  def syncHandlerPlayServerCatTest(): Unit = {
-    playServer.start(port, async = false)
-
-    val idHeader = Obfuscator.obfuscateNameUsingKey("1xyz234#1xyz3333", "cafebabedeadbeef8675309babecafe1beefdead")
-
-    val requestHeaders: Seq[HttpHeader] = List(new RawHeader(HeadersUtil.NEWRELIC_ID_HEADER, idHeader))
-    val responseFuture: Future[HttpResponse] =
-      Http().singleRequest(HttpRequest(uri = baseUrl + "/ping", headers = collection.immutable.Seq[HttpHeader](requestHeaders: _*)))
-
-    val result: HttpResponse = Await.result(responseFuture, new DurationInt(10).seconds)
-    var hasNewRelicHeader: Boolean = false
-    hasNewRelicHeader = result.headers.exists(header => header.name().contains(HeadersUtil.NEWRELIC_APP_DATA_HEADER))
-
-    Assert.assertTrue(hasNewRelicHeader)
-
-    val introspector: Introspector = InstrumentationTestRunner.getIntrospector
-    awaitFinishedTx(introspector, 1)
-    playServer.stop()
-    Assert.assertEquals(1, introspector.getFinishedTransactionCount())
-    val txName = introspector.getTransactionNames.iterator.next
-    Assert.assertEquals("WebTransaction/PekkoHttpCore/pekkoHandler", txName)
-  }
-
-  @Test
-  def asyncHandlerPlayServerCatTest(): Unit = {
-    playServer.start(port, async = true)
-
-    val idHeader = Obfuscator.obfuscateNameUsingKey("1xyz234#1xyz3333", "cafebabedeadbeef8675309babecafe1beefdead")
-    val requestHeaders: Seq[HttpHeader] = List(new RawHeader(HeadersUtil.NEWRELIC_ID_HEADER, idHeader))
-
-    val responseFuture: Future[HttpResponse] =
-      Http().singleRequest(HttpRequest(uri = baseUrl + "/asyncPing", headers = collection.immutable.Seq[HttpHeader](requestHeaders: _*)))
-
-    val result: HttpResponse = Await.result(responseFuture, new DurationInt(1).seconds)
-    var hasNewRelicHeader: Boolean = false
-    hasNewRelicHeader = result.headers.exists(header => header.name().contains(HeadersUtil.NEWRELIC_APP_DATA_HEADER))
-    Assert.assertTrue(hasNewRelicHeader)
-
-    val introspector: Introspector = InstrumentationTestRunner.getIntrospector
-    awaitFinishedTx(introspector, 1)
-    playServer.stop()
-    Assert.assertEquals(1, introspector.getFinishedTransactionCount())
-    val txName = introspector.getTransactionNames.iterator.next
-    Assert.assertEquals("WebTransaction/PekkoHttpCore/pekkoHandler", txName)
-  }
-
-  @Test
-  def syncHandlerPekkoServerCatTest(): Unit = {
-    pekkoServer.start(port, async = false)
-
-    val idHeader = Obfuscator.obfuscateNameUsingKey("1xyz234#1xyz3333", "cafebabedeadbeef8675309babecafe1beefdead")
-    val requestHeaders: Seq[HttpHeader] = List(new RawHeader(HeadersUtil.NEWRELIC_ID_HEADER, idHeader))
-
-    val responseFuture: Future[HttpResponse] =
-      Http().singleRequest(HttpRequest(uri = baseUrl + "/ping", headers = collection.immutable.Seq[HttpHeader](requestHeaders: _*)))
-
-    val result: HttpResponse = Await.result(responseFuture, new DurationInt(10).seconds)
-    var hasNewRelicHeader: Boolean = false
-    hasNewRelicHeader = result.headers.exists(header => header.name().contains(HeadersUtil.NEWRELIC_APP_DATA_HEADER))
-    Assert.assertTrue(hasNewRelicHeader)
-
-    val introspector: Introspector = InstrumentationTestRunner.getIntrospector
-    awaitFinishedTx(introspector, 1)
-    pekkoServer.stop()
-    Assert.assertEquals(1, introspector.getFinishedTransactionCount())
-    val txName = introspector.getTransactionNames.iterator.next
-    Assert.assertEquals("WebTransaction/PekkoHttpCore/pekkoHandler", txName)
-  }
-
-  @Test
-  def asyncHandlerPekkoServerCatTest(): Unit = {
-    pekkoServer.start(port, async = true)
-
-    val idHeader = Obfuscator.obfuscateNameUsingKey("1xyz234#1xyz3333", "cafebabedeadbeef8675309babecafe1beefdead")
-    val requestHeaders: Seq[HttpHeader] = List(new RawHeader(HeadersUtil.NEWRELIC_ID_HEADER, idHeader))
-
-    val responseFuture: Future[HttpResponse] =
-      Http().singleRequest(HttpRequest(uri = baseUrl + "/asyncPing", headers = collection.immutable.Seq[HttpHeader](requestHeaders: _*)))
-
-    val result: HttpResponse = Await.result(responseFuture, new DurationInt(1).seconds)
-    var hasNewRelicHeader: Boolean = false
-    hasNewRelicHeader = result.headers.exists(header => header.name().contains(HeadersUtil.NEWRELIC_APP_DATA_HEADER))
-    Assert.assertTrue(hasNewRelicHeader)
-
-    val introspector: Introspector = InstrumentationTestRunner.getIntrospector
-    awaitFinishedTx(introspector, 1)
-    pekkoServer.stop()
     Assert.assertEquals(1, introspector.getFinishedTransactionCount())
     val txName = introspector.getTransactionNames.iterator.next
     Assert.assertEquals("WebTransaction/PekkoHttpCore/pekkoHandler", txName)
