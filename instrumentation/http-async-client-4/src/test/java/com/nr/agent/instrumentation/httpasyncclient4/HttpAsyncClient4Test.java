@@ -7,7 +7,6 @@
 
 package com.nr.agent.instrumentation.httpasyncclient4;
 
-import com.newrelic.agent.introspec.CatHelper;
 import com.newrelic.agent.introspec.ExternalRequest;
 import com.newrelic.agent.introspec.HttpTestServer;
 import com.newrelic.agent.introspec.InstrumentationTestConfig;
@@ -144,52 +143,6 @@ public class HttpAsyncClient4Test {
         Assert.assertEquals(3, MetricsHelper.getUnscopedMetricCount("External/all"));
     }
 
-    @Test
-    public void testCat() throws IOException, InterruptedException, ExecutionException {
-        Introspector introspector = InstrumentationTestRunner.getIntrospector();
-
-        httpClientExternal(endpoint.toURL().toString(), true);
-
-        // transaction
-        String txName = "OtherTransaction/Custom/com.nr.agent.instrumentation.httpasyncclient4.HttpAsyncClient4Test/httpClientExternal";
-        assertEquals(2, introspector.getFinishedTransactionCount());
-        Collection<String> names = introspector.getTransactionNames();
-        assertEquals(2, names.size());
-        assertTrue(names.contains(server.getServerTransactionName()));
-        assertTrue(names.contains(txName));
-
-        // scoped metrics
-        assertEquals(1, MetricsHelper.getScopedMetricCount(txName, "ExternalTransaction/" + host + "/"
-                + server.getCrossProcessId() + "/" + server.getServerTransactionName()));
-        assertEquals(1, MetricsHelper.getScopedMetricCount(txName,
-                "Java/com.nr.agent.instrumentation.httpasyncclient4.HttpAsyncClient4Test/httpClientExternal"));
-
-        // unscoped metrics
-        assertEquals(1, MetricsHelper.getUnscopedMetricCount("ExternalTransaction/" + host + "/"
-                + server.getCrossProcessId() + "/" + server.getServerTransactionName()));
-        assertEquals(1, MetricsHelper.getUnscopedMetricCount("External/" + host + "/all"));
-        assertEquals(1, MetricsHelper.getUnscopedMetricCount("External/all"));
-        assertEquals(1, MetricsHelper.getUnscopedMetricCount("External/allOther"));
-
-        // events
-        Collection<TransactionEvent> transactionEvents = introspector.getTransactionEvents(txName);
-        assertEquals(1, transactionEvents.size());
-        TransactionEvent transactionEvent = transactionEvents.iterator().next();
-        assertEquals(1, transactionEvent.getExternalCallCount());
-        assertTrue(transactionEvent.getExternalDurationInSec() > 0);
-
-        CatHelper.verifyOneSuccessfulCat(introspector, txName);
-
-        // external request information
-        Collection<ExternalRequest> externalRequests = introspector.getExternalRequests(txName);
-        assertEquals(1, externalRequests.size());
-        ExternalRequest externalRequest = externalRequests.iterator().next();
-        assertEquals(1, externalRequest.getCount());
-        assertEquals(host, externalRequest.getHostname());
-        Assert.assertEquals(Integer.valueOf(200), externalRequest.getStatusCode());
-        Assert.assertEquals("OK", externalRequest.getStatusText());
-    }
-
     /**
      * Start a background transaction, make an external request using httpclient, then finish.
      */
@@ -198,11 +151,10 @@ public class HttpAsyncClient4Test {
         try (CloseableHttpAsyncClient httpclient = HttpAsyncClients.createDefault()) {
             httpclient.start();
             HttpGet request = new HttpGet(host);
-            request.addHeader(HttpTestServer.DO_CAT, String.valueOf(doCat));
+            request.addHeader(HttpTestServer.SET_TRANSACTION_NAME, String.valueOf(doCat));
             Future<HttpResponse> future = httpclient.execute(request, null);
             HttpResponse response = future.get();
             Thread.sleep(200);
-
         }
     }
 }

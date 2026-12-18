@@ -28,7 +28,6 @@ import com.newrelic.agent.deps.org.apache.http.client.methods.HttpUriRequest;
 import com.newrelic.agent.deps.org.apache.http.client.methods.RequestBuilder;
 import com.newrelic.agent.deps.org.apache.http.impl.client.CloseableHttpClient;
 import com.newrelic.agent.deps.org.apache.http.impl.client.HttpClientBuilder;
-import com.newrelic.agent.introspec.CatHelper;
 import com.newrelic.agent.introspec.ExternalRequest;
 import com.newrelic.agent.introspec.HttpTestServer;
 import com.newrelic.agent.introspec.InstrumentationTestConfig;
@@ -51,7 +50,6 @@ public class HttpServerTest {
         CloseableHttpClient connection = HttpClientBuilder.create().build();
         CloseableHttpResponse response = connection.execute(request);
         assertEquals(200, response.getStatusLine().getStatusCode());
-
     }
 
     @Test
@@ -73,48 +71,5 @@ public class HttpServerTest {
         assertEquals(1, req.getCount());
         assertEquals("localhost", req.getHostname());
         assertEquals("NewRelicApacheHttp", req.getLibrary());
-    }
-
-    @Test
-    public void testCatCallSetName() throws IOException, URISyntaxException {
-        Introspector intro = InstrumentationTestRunner.getIntrospector();
-        HttpRequestClass myClass = new HttpRequestClass();
-        myClass.performCatHttp(server.getEndPoint());
-
-        assertEquals(2, intro.getFinishedTransactionCount());
-        Collection<String> names = intro.getTransactionNames();
-        assertEquals(2, names.size());
-        String txName1 = "OtherTransaction/Custom/com.example.http.HttpRequestClass/performCatHttp";
-        String txName2 = "WebTransaction/Custom/ExternalHTTPServer";
-        assertTrue(names.contains(txName1));
-        assertTrue(names.contains(txName2));
-        Collection<ExternalRequest> externals = intro.getExternalRequests(txName1);
-        assertEquals(1, externals.size());
-        ExternalRequest req = externals.iterator().next();
-        assertEquals(1, req.getCount());
-        assertEquals("localhost", req.getHostname());
-        CatHelper.verifyOneSuccessfulCat(intro, txName1);
-    }
-
-    // this one creates a new path hash at the end
-    @Test
-    public void testCatCallDefaultName() throws IOException, URISyntaxException {
-        Introspector intro = InstrumentationTestRunner.getIntrospector();
-        HttpRequestClass myClass = new HttpRequestClass();
-        myClass.performCatHttpNoSetName(server.getEndPoint());
-
-        assertEquals(2, intro.getFinishedTransactionCount());
-        Collection<String> names = intro.getTransactionNames();
-        assertEquals(2, names.size());
-        String txName1 = "OtherTransaction/Custom/com.example.http.HttpRequestClass/performCatHttpNoSetName";
-        String txName2 = "WebTransaction/Custom/ExternalHTTPServer";
-        assertTrue(names.contains(txName1));
-        assertTrue(names.contains(txName2));
-        Collection<ExternalRequest> externals = intro.getExternalRequests(txName1);
-        assertEquals(1, externals.size());
-        ExternalRequest req = externals.iterator().next();
-        assertEquals(1, req.getCount());
-        assertEquals("localhost", req.getHostname());
-        CatHelper.verifyOneSuccessfulCat(intro, txName1);
     }
 }

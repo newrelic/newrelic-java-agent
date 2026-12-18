@@ -82,7 +82,7 @@ class SprayClientTest {
   
   val simplePipeline: HttpRequest => Future[HttpResponse] = (
     addHeader(HttpTestServer.SLEEP_MS_HEADER_KEY, "1000") ~>
-    addHeader(HttpTestServer.DO_CAT, "false") ~>
+    addHeader(HttpTestServer.SET_TRANSACTION_NAME, "false") ~>
     sendReceive)
   @Trace(dispatcher = true)
   def simpleTransaction( host :String) {

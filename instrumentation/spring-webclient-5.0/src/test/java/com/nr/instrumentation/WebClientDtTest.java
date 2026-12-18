@@ -159,12 +159,12 @@ public class WebClientDtTest {
     @Trace(dispatcher = true)
     public Mono<ClientResponse> makeDtRequest(URI uri) {
         WebClient webClient = WebClient.builder().build();
-        return webClient.get().uri(uri).header(HttpTestServer.DO_CAT, "true").exchange();
+        return webClient.get().uri(uri).header(HttpTestServer.SET_TRANSACTION_NAME, "true").exchange();
     }
 
     @Trace(dispatcher = true)
     public Mono<ClientResponse> makeBaseUrlDtRequest(URI uri) {
         WebClient webClient = WebClient.builder().baseUrl(uri.toString()).build();
-        return webClient.get().header(HttpTestServer.DO_CAT, "true").exchange();
+        return webClient.get().header(HttpTestServer.SET_TRANSACTION_NAME, "true").exchange();
     }
 }

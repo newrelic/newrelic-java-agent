@@ -7,7 +7,6 @@
 
 package com.nr.instrumentation;
 
-import com.newrelic.agent.introspec.CatHelper;
 import com.newrelic.agent.introspec.ExternalRequest;
 import com.newrelic.agent.introspec.HttpTestServer;
 import com.newrelic.agent.introspec.InstrumentationTestConfig;
@@ -42,7 +41,7 @@ public class WebClientTest {
 
     @ClassRule
     public static HttpServerRule server = new HttpServerRule();
-    private static URI catEndpoint;
+    private static URI endpoint;
     private static URI nonCatEndpoint;
     private static String host;
 
@@ -51,9 +50,9 @@ public class WebClientTest {
         // This is here to prevent reactor.util.ConsoleLogger output from taking over your screen
         System.setProperty("reactor.logging.fallback", "JDK");
         try {
-            catEndpoint = server.getEndPoint();
+            endpoint = server.getEndPoint();
             nonCatEndpoint = new URI(server.getEndPoint().toString() + "?no-transaction=true");
-            host = catEndpoint.getHost();
+            host = endpoint.getHost();
         } catch (URISyntaxException e) {
             e.printStackTrace();
         }
@@ -130,98 +129,6 @@ public class WebClientTest {
         Assert.assertEquals(0, MetricsHelper.getUnscopedMetricCount("External/all"));
     }
 
-    @Test
-    public void testCat() {
-        Introspector introspector = InstrumentationTestRunner.getIntrospector();
-
-        final String response = makeCatRequest(catEndpoint).block().bodyToMono(String.class).block();
-        assertEquals("<html><body><h1>SuccessfulResponse</h1>\n</body></html>\n", response);
-
-        // transaction
-        String txName = "OtherTransaction/Custom/com.nr.instrumentation.WebClientTest/makeCatRequest";
-        assertEquals(2, introspector.getFinishedTransactionCount(
-                TIMEOUT)); // One transaction is the one we care about and the other is the server-side CAT tx
-        Collection<String> names = introspector.getTransactionNames();
-        assertEquals(2, names.size());
-        assertTrue(names.contains(server.getServerTransactionName()));
-        assertTrue(names.contains(txName));
-
-        // scoped metrics
-        assertEquals(1, MetricsHelper.getScopedMetricCount(txName, "ExternalTransaction/" + host + "/"
-                + server.getCrossProcessId() + "/" + server.getServerTransactionName()));
-        assertEquals(1,
-                MetricsHelper.getScopedMetricCount(txName, "Java/com.nr.instrumentation.WebClientTest/makeCatRequest"));
-
-        // unscoped metrics
-        assertEquals(1, MetricsHelper.getUnscopedMetricCount("ExternalTransaction/" + host + "/"
-                + server.getCrossProcessId() + "/" + server.getServerTransactionName()));
-        assertEquals(1, MetricsHelper.getUnscopedMetricCount("External/" + host + "/all"));
-        assertEquals(1, MetricsHelper.getUnscopedMetricCount("External/all"));
-        assertEquals(1, MetricsHelper.getUnscopedMetricCount("External/allOther"));
-
-        // events
-        Collection<TransactionEvent> transactionEvents = introspector.getTransactionEvents(txName);
-        assertEquals(1, transactionEvents.size());
-        TransactionEvent transactionEvent = transactionEvents.iterator().next();
-        assertEquals(1, transactionEvent.getExternalCallCount());
-        assertTrue(transactionEvent.getExternalDurationInSec() > 0);
-
-        CatHelper.verifyOneSuccessfulCat(introspector, txName);
-
-        // external request information
-        Collection<ExternalRequest> externalRequests = introspector.getExternalRequests(txName);
-        assertEquals(1, externalRequests.size());
-        ExternalRequest externalRequest = externalRequests.iterator().next();
-        assertEquals(1, externalRequest.getCount());
-        assertEquals(host, externalRequest.getHostname());
-    }
-
-    @Test
-    public void testCatBaseUrl() {
-        Introspector introspector = InstrumentationTestRunner.getIntrospector();
-
-        final String response = makeBaseUrlCatRequest(catEndpoint).block().bodyToMono(String.class).block();
-        assertEquals("<html><body><h1>SuccessfulResponse</h1>\n</body></html>\n", response);
-
-        // transaction
-        String txName = "OtherTransaction/Custom/com.nr.instrumentation.WebClientTest/makeBaseUrlCatRequest";
-        assertEquals(2, introspector.getFinishedTransactionCount(
-                TIMEOUT)); // One transaction is the one we care about and the other is the server-side CAT tx
-        Collection<String> names = introspector.getTransactionNames();
-        assertEquals(2, names.size());
-        assertTrue(names.contains(server.getServerTransactionName()));
-        assertTrue(names.contains(txName));
-
-        // scoped metrics
-        assertEquals(1, MetricsHelper.getScopedMetricCount(txName, "ExternalTransaction/" + host + "/"
-                + server.getCrossProcessId() + "/" + server.getServerTransactionName()));
-        assertEquals(1,
-                MetricsHelper.getScopedMetricCount(txName, "Java/com.nr.instrumentation.WebClientTest/makeBaseUrlCatRequest"));
-
-        // unscoped metrics
-        assertEquals(1, MetricsHelper.getUnscopedMetricCount("ExternalTransaction/" + host + "/"
-                + server.getCrossProcessId() + "/" + server.getServerTransactionName()));
-        assertEquals(1, MetricsHelper.getUnscopedMetricCount("External/" + host + "/all"));
-        assertEquals(1, MetricsHelper.getUnscopedMetricCount("External/all"));
-        assertEquals(1, MetricsHelper.getUnscopedMetricCount("External/allOther"));
-
-        // events
-        Collection<TransactionEvent> transactionEvents = introspector.getTransactionEvents(txName);
-        assertEquals(1, transactionEvents.size());
-        TransactionEvent transactionEvent = transactionEvents.iterator().next();
-        assertEquals(1, transactionEvent.getExternalCallCount());
-        assertTrue(transactionEvent.getExternalDurationInSec() > 0);
-
-        CatHelper.verifyOneSuccessfulCat(introspector, txName);
-
-        // external request information
-        Collection<ExternalRequest> externalRequests = introspector.getExternalRequests(txName);
-        assertEquals(1, externalRequests.size());
-        ExternalRequest externalRequest = externalRequests.iterator().next();
-        assertEquals(1, externalRequest.getCount());
-        assertEquals(host, externalRequest.getHostname());
-    }
-
     @Trace(dispatcher = true)
     public Mono<ClientResponse> makeGetRequest(URI uri) {
         WebClient webClient = WebClient.builder().build();
@@ -249,18 +156,6 @@ public class WebClientTest {
     public WebClient.ResponseSpec makeRetrieveRequest(URI uri) {
         WebClient webClient = WebClient.builder().build();
         return webClient.get().uri(uri).retrieve();
-    }
-
-    @Trace(dispatcher = true)
-    public Mono<ClientResponse> makeCatRequest(URI uri) {
-        WebClient webClient = WebClient.builder().build();
-        return webClient.get().uri(uri).header(HttpTestServer.DO_CAT, "true").exchange();
-    }
-
-    @Trace(dispatcher = true)
-    public Mono<ClientResponse> makeBaseUrlCatRequest(URI uri) {
-        WebClient webClient = WebClient.builder().baseUrl(uri.toString()).build();
-        return webClient.get().header(HttpTestServer.DO_CAT, "true").exchange();
     }
 
     private void validateOutcomes(String txnName) {

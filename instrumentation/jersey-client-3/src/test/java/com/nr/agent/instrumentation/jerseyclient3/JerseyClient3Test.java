@@ -7,7 +7,6 @@
 
 package com.nr.agent.instrumentation.jerseyclient3;
 
-import com.newrelic.agent.introspec.CatHelper;
 import com.newrelic.agent.introspec.ExternalRequest;
 import com.newrelic.agent.introspec.HttpTestServer;
 import com.newrelic.agent.introspec.InstrumentationTestConfig;
@@ -146,59 +145,13 @@ public class JerseyClient3Test {
         assertEquals(1, MetricsHelper.getUnscopedMetricCount("IAmMetric"));
     }
 
-    @Test
-    public void testCat() throws Exception {
-        Introspector introspector = InstrumentationTestRunner.getIntrospector();
-
-        URI endpoint = server.getEndPoint();
-        String host = endpoint.getHost();
-        makeExternalRequest(endpoint.toURL().toString(), true);
-
-        // transaction
-        String txName = "OtherTransaction/Custom/com.nr.agent.instrumentation.jerseyclient3.JerseyClient3Test/makeExternalRequest";
-        assertEquals(2, introspector.getFinishedTransactionCount(3000));
-        Collection<String> names = introspector.getTransactionNames();
-        assertEquals(2, names.size());
-        assertTrue(names.contains(server.getServerTransactionName()));
-        assertTrue(names.contains(txName));
-
-        // scoped metrics
-        assertEquals(1, MetricsHelper.getScopedMetricCount(txName, "ExternalTransaction/" + host + "/"
-                + server.getCrossProcessId() + "/" + server.getServerTransactionName()));
-        assertEquals(1, MetricsHelper.getScopedMetricCount(txName,
-                "Java/com.nr.agent.instrumentation.jerseyclient3.JerseyClient3Test/makeExternalRequest"));
-
-        // unscoped metrics
-        assertEquals(1, MetricsHelper.getUnscopedMetricCount("ExternalTransaction/" + host + "/"
-                + server.getCrossProcessId() + "/" + server.getServerTransactionName()));
-        assertEquals(1, MetricsHelper.getUnscopedMetricCount("External/" + host + "/all"));
-        assertEquals(1, MetricsHelper.getUnscopedMetricCount("External/all"));
-        assertEquals(1, MetricsHelper.getUnscopedMetricCount("External/allOther"));
-
-        // events
-        Collection<TransactionEvent> transactionEvents = introspector.getTransactionEvents(txName);
-        assertEquals(1, transactionEvents.size());
-        TransactionEvent transactionEvent = transactionEvents.iterator().next();
-        assertEquals(1, transactionEvent.getExternalCallCount());
-        assertTrue(transactionEvent.getExternalDurationInSec() > 0);
-
-        CatHelper.verifyOneSuccessfulCat(introspector, txName);
-
-        // external request information
-        Collection<ExternalRequest> externalRequests = introspector.getExternalRequests(txName);
-        assertEquals(1, externalRequests.size());
-        ExternalRequest externalRequest = externalRequests.iterator().next();
-        assertEquals(1, externalRequest.getCount());
-        assertEquals(host, externalRequest.getHostname());
-    }
-
     @Trace(dispatcher = true)
     public void makeExternalRequest(String host, boolean doCat) {
         try {
             Client client = ClientBuilder.newClient();
             client.target(host)
                     .request(MediaType.APPLICATION_JSON)
-                    .header(HttpTestServer.DO_CAT, String.valueOf(doCat))
+                    .header(HttpTestServer.SET_TRANSACTION_NAME, String.valueOf(doCat))
                     .get();
         } catch (Exception ignored) {
         }
@@ -258,5 +211,4 @@ public class JerseyClient3Test {
             e.printStackTrace();
         }
     }
-
 }

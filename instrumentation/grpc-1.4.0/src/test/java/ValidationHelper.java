@@ -7,14 +7,12 @@
 
 import app.TestServer;
 import com.newrelic.agent.attributes.AttributeNames;
-import com.newrelic.agent.introspec.CatHelper;
 import com.newrelic.agent.introspec.ExternalRequest;
 import com.newrelic.agent.introspec.InstrumentationTestRunner;
 import com.newrelic.agent.introspec.Introspector;
 import com.newrelic.agent.introspec.TraceSegment;
 import com.newrelic.agent.introspec.TransactionEvent;
 import com.newrelic.agent.introspec.TransactionTrace;
-import com.newrelic.agent.service.ServiceFactory;
 
 import java.util.Collection;
 
@@ -30,11 +28,6 @@ class ValidationHelper {
 
         Introspector introspector = InstrumentationTestRunner.getIntrospector();
 
-        String externalTxSegmentName = "ExternalTransaction/localhost/" + getCrossProcessId() + "/" + serverTxName;
-
-        // Verify that CAT works
-        CatHelper.verifyOneSuccessfulCat(introspector, clientTxName, serverTxName);
-
         // Client side
         Collection<TransactionTrace> clientTransactionTrace = introspector.getTransactionTracesForTransaction(clientTxName);
         assertEquals(1, clientTransactionTrace.size());
@@ -43,7 +36,6 @@ class ValidationHelper {
         for (TraceSegment segment : trace.getInitialTraceSegment().getChildren()) {
             // Verify external request exists and is valid
             if (segment.getClassName().equals("External")) {
-                assertEquals(externalTxSegmentName, segment.getName());
                 assertEquals("grpc://localhost:" + server.getPort() + "/" + fullMethod, segment.getUri()); // This is the value of "http.url"
                 assertEquals(1, segment.getCallCount());
                 assertEquals("", segment.getMethodName());
@@ -98,8 +90,6 @@ class ValidationHelper {
 
         Introspector introspector = InstrumentationTestRunner.getIntrospector();
 
-        String externalTxSegmentName = "ExternalTransaction/localhost/" + getCrossProcessId() + "/" + serverTxName;
-
         // Client side
         Collection<TransactionTrace> clientTransactionTrace = introspector.getTransactionTracesForTransaction(clientTxName);
         assertEquals(1, clientTransactionTrace.size());
@@ -108,7 +98,7 @@ class ValidationHelper {
         for (TraceSegment segment : trace.getInitialTraceSegment().getChildren()) {
             // Verify external request exists and is valid
             if (segment.getClassName().equals("External")) {
-                assertEquals(externalTxSegmentName, segment.getName());
+                System.out.println(segment.getName());
                 assertEquals("grpc://localhost:" + server.getPort() + "/" + fullMethod, segment.getUri());
                 assertEquals(1, segment.getCallCount());
                 assertEquals("", segment.getMethodName());
@@ -145,9 +135,5 @@ class ValidationHelper {
     private static void checkTransactions(int expected) {
         Introspector introspector = InstrumentationTestRunner.getIntrospector();
         assertEquals(expected, introspector.getFinishedTransactionCount(30000));
-    }
-
-    private static String getCrossProcessId() {
-        return ServiceFactory.getConfigService().getDefaultAgentConfig().getCrossProcessConfig().getCrossProcessId();
     }
 }
