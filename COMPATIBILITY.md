@@ -228,6 +228,7 @@ This version of the Java Agent supports Java versions 8 - 27.
   * AWS Bedrock 2.20.157 to latest
   * AWS Converse 2.25.63 to latest
   * MCP Java SDK 1.0.0 to latest
+  * OpenAI Java SDK 1.0.0 to 5.0.0 (exclusive)
   * Spring AI Chat Completions 1.0.0-RC1 to latest
   * Spring AI Embeddings 1.0.0-M7 to latest
 
