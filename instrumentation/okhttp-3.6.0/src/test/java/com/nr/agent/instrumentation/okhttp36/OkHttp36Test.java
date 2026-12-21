@@ -7,7 +7,6 @@
 
 package com.nr.agent.instrumentation.okhttp36;
 
-import com.newrelic.agent.introspec.CatHelper;
 import com.newrelic.agent.introspec.ExternalRequest;
 import com.newrelic.agent.introspec.HttpTestServer;
 import com.newrelic.agent.introspec.InstrumentationTestConfig;
@@ -70,7 +69,7 @@ public class OkHttp36Test {
     public void testExternal() throws Exception {
         URI endpoint = server.getEndPoint();
         String host1 = endpoint.getHost();
-        httpClientExternal(endpoint.toString(), false, 2000);
+        httpClientExternal(endpoint.toString(), 2000);
         Introspector introspector = InstrumentationTestRunner.getIntrospector();
         Assert.assertEquals(2, introspector.getFinishedTransactionCount());
         String txOne = null;
@@ -110,72 +109,24 @@ public class OkHttp36Test {
         Assert.assertEquals("OK ", externalRequest.getStatusText()); // the test server does return the trailing space, this client does not trim it
     }
 
-    @Test
-    public void testCat() throws Exception {
-        Introspector introspector = InstrumentationTestRunner.getIntrospector();
-        URI endpoint = server.getEndPoint();
-        String host = endpoint.getHost();
-        httpClientExternal(endpoint.toURL().toString());
-
-        // transaction
-        String txName = "OtherTransaction/Custom/com.nr.agent.instrumentation.okhttp36.OkHttp36Test/httpClientExternal";
-        assertEquals(2, introspector.getFinishedTransactionCount());
-        Collection<String> names = introspector.getTransactionNames();
-        assertEquals(2, names.size());
-        assertTrue(names.contains(server.getServerTransactionName()));
-        assertTrue(names.contains(txName));
-
-        // scoped metrics
-        assertEquals(1, MetricsHelper.getScopedMetricCount(txName, "ExternalTransaction/" + host + "/"
-                + server.getCrossProcessId() + "/" + server.getServerTransactionName()));
-        assertEquals(1, MetricsHelper.getScopedMetricCount(txName,
-                "Java/com.nr.agent.instrumentation.okhttp36.OkHttp36Test/httpClientExternal"));
-
-        // unscoped metrics
-        assertEquals(1, MetricsHelper.getUnscopedMetricCount("ExternalTransaction/" + host + "/"
-                + server.getCrossProcessId() + "/" + server.getServerTransactionName()));
-        assertEquals(1, MetricsHelper.getUnscopedMetricCount("External/" + host + "/all"));
-        assertEquals(1, MetricsHelper.getUnscopedMetricCount("External/all"));
-        assertEquals(1, MetricsHelper.getUnscopedMetricCount("External/allOther"));
-
-        // events
-        Collection<TransactionEvent> transactionEvents = introspector.getTransactionEvents(txName);
-        assertEquals(1, transactionEvents.size());
-        TransactionEvent transactionEvent = transactionEvents.iterator().next();
-        assertEquals(1, transactionEvent.getExternalCallCount());
-        assertTrue(transactionEvent.getExternalDurationInSec() > 0);
-
-        CatHelper.verifyOneSuccessfulCat(introspector, txName);
-
-        // external request information
-        Collection<ExternalRequest> externalRequests = introspector.getExternalRequests(txName);
-        assertEquals(1, externalRequests.size());
-        ExternalRequest externalRequest = externalRequests.iterator().next();
-        assertEquals(1, externalRequest.getCount());
-        assertEquals(host, externalRequest.getHostname());
-        Assert.assertEquals(Integer.valueOf(200), externalRequest.getStatusCode());
-        Assert.assertEquals("OK ", externalRequest.getStatusText()); // the test server does return the trailing space, this client does not trim it
-    }
-
     private void httpClientExternal(String host) throws IOException {
-        httpClientExternal(host, true, 0);
+        httpClientExternal(host, 0);
     }
 
     /**
      * Start a background transaction, make an external request using okhttp, then finish.
      */
     @Trace(dispatcher = true)
-    private void httpClientExternal(String host, boolean doCat, long sleepTimeInMillis) throws IOException {
+    private void httpClientExternal(String host, long sleepTimeInMillis) throws IOException {
         final OkHttpClient client = new OkHttpClient();
 
         final Request request = new Request.Builder()
                 .url(host)
-                .addHeader(HttpTestServer.DO_CAT, String.valueOf(doCat))
+                .addHeader(HttpTestServer.SET_TRANSACTION_NAME, String.valueOf(false))
                 .addHeader(HttpTestServer.SLEEP_MS_HEADER_KEY, String.valueOf(sleepTimeInMillis))
                 .build();
 
         Response response = client.newCall(request).execute();
         response.body().close();
     }
-
 }

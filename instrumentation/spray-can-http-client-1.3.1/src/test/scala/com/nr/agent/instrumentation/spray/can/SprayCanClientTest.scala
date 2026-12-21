@@ -122,44 +122,6 @@ class SprayCanClientTest extends ConnectionLevelApiDemo {
     Assert.assertEquals("connection", externalRequest.getOperation());
   }
 
-  // one external call with cat
-  def assertCatMetrics(): Unit = {
-    val introspector: Introspector = InstrumentationTestRunner.getIntrospector
-    assertTransactionCount(introspector, 6)
-    val clientTx: String = getCanClientTx(introspector)
-
-    // external rollups
-    Assert.assertEquals(3, MetricsHelper.getUnscopedMetricCount("External/all"))
-    Assert.assertEquals(3, MetricsHelper.getUnscopedMetricCount("External/allOther"))
-    Assert.assertEquals(3, MetricsHelper.getUnscopedMetricCount("External/" + host + "/all"))
-
-    // Events
-    val transactionEvents: Collection[TransactionEvent] = introspector.getTransactionEvents(clientTx)
-    Assert.assertEquals(3, transactionEvents.size())
-    var transactionEvent: TransactionEvent = transactionEvents.iterator().next()
-    Assert.assertEquals(1, transactionEvent.getExternalCallCount)
-    Assert.assertTrue(transactionEvent.getExternalDurationInSec > 0)
-    transactionEvent = transactionEvents.iterator().next()
-    Assert.assertEquals(1, transactionEvent.getExternalCallCount())
-    Assert.assertTrue(transactionEvent.getExternalDurationInSec() > 0)
-    transactionEvent = transactionEvents.iterator().next()
-    Assert.assertEquals(1, transactionEvent.getExternalCallCount())
-    Assert.assertTrue(transactionEvent.getExternalDurationInSec() > 0)
-
-    val scopedMetricName: String = "ExternalTransaction/" + host + "/" + externalServer.getCrossProcessId + "/" + externalServer.getServerTransactionName
-    Assert.assertEquals(3, MetricsHelper.getScopedMetricCount(clientTx, scopedMetricName));
-    Assert.assertTrue("Expected external segment of one second or greater for scoped metric: " + scopedMetricName,
-      MetricsHelper.getScopedMetricExclusiveTimeInSec(clientTx, scopedMetricName) >= 1f);
-
-    val externalRequests: Collection[ExternalRequest] = introspector.getExternalRequests(clientTx);
-    Assert.assertEquals(1, externalRequests.size());
-    val externalRequest: ExternalRequest = externalRequests.iterator().next();
-    Assert.assertEquals(3, externalRequest.getCount());
-    Assert.assertEquals(host, externalRequest.getHostname());
-
-    CatHelper.verifyMultipleSuccessfulCat(introspector, clientTx, 3);
-  }
-
   /////////////////////////// Connection api
 
   @Test
@@ -171,15 +133,6 @@ class SprayCanClientTest extends ConnectionLevelApiDemo {
     connectionApiTransaction(false)
     connectionApiTransaction(false)
     assertExternalMetrics()
-  }
-
-  @Test
-  def testConnectionCat() {
-    InstrumentationTestRunner.getIntrospector.clear()
-    connectionApiTransaction(true)
-    connectionApiTransaction(true)
-    connectionApiTransaction(true)
-    assertCatMetrics()
   }
 
   @Trace(dispatcher = true, nameTransaction = true)
@@ -198,14 +151,6 @@ class SprayCanClientTest extends ConnectionLevelApiDemo {
     assertExternalMetrics()
   }
 
-  @Test
-  def testHostCat() {
-    hostApiTransaction(true)
-    hostApiTransaction(true)
-    hostApiTransaction(true)
-    assertCatMetrics()
-  }
-
   @Trace(dispatcher = true, nameTransaction = true)
   def hostApiTransaction(doCat: Boolean) {
     val resultFuture: Future[HttpResponse] = demoHostLevelApi(host, doCat)
@@ -215,7 +160,7 @@ class SprayCanClientTest extends ConnectionLevelApiDemo {
   def demoHostLevelApi(host: String, doCat: Boolean)(implicit system: ActorSystem): Future[HttpResponse] = {
     for {
       Http.HostConnectorInfo(hostConnector, _) <- IO(Http) ? Http.HostConnectorSetup(host, port = externalServer.getEndPoint.getPort)
-      response <- hostConnector.ask(HttpRequest(GET, "/", headers = List(HttpHeaders.RawHeader(HttpTestServer.SLEEP_MS_HEADER_KEY, "1000"), HttpHeaders.RawHeader(HttpTestServer.DO_CAT, doCat.toString)))).mapTo[HttpResponse]
+      response <- hostConnector.ask(HttpRequest(GET, "/", headers = List(HttpHeaders.RawHeader(HttpTestServer.SLEEP_MS_HEADER_KEY, "1000"), HttpHeaders.RawHeader(HttpTestServer.SET_TRANSACTION_NAME, doCat.toString)))).mapTo[HttpResponse]
     } yield {
       system.log.info("Host-Level API: received {} response with {} bytes",
         response.status, response.entity.data.length)
@@ -233,14 +178,6 @@ class SprayCanClientTest extends ConnectionLevelApiDemo {
     assertExternalMetrics()
   }
 
-  @Test
-  def testRequestCat() {
-    requestApiTransaction(true)
-    requestApiTransaction(true)
-    requestApiTransaction(true)
-    assertCatMetrics()
-  }
-
   @Trace(dispatcher = true, nameTransaction = true)
   def requestApiTransaction(doCat: Boolean) {
     val resultFuture: Future[HttpResponse] = demoRequestLevelApi(host, doCat)
@@ -248,14 +185,12 @@ class SprayCanClientTest extends ConnectionLevelApiDemo {
   }
 
   def demoRequestLevelApi(host: String, doCat: Boolean)(implicit system: ActorSystem): Future[HttpResponse] = for {
-    response <- IO(Http).ask(HttpRequest(GET, Uri(s"http://$host:$port/"), headers = List(HttpHeaders.RawHeader(HttpTestServer.SLEEP_MS_HEADER_KEY, "1000"), HttpHeaders.RawHeader(HttpTestServer.DO_CAT, doCat.toString)))).mapTo[HttpResponse]
+    response <- IO(Http).ask(HttpRequest(GET, Uri(s"http://$host:$port/"), headers = List(HttpHeaders.RawHeader(HttpTestServer.SLEEP_MS_HEADER_KEY, "1000"), HttpHeaders.RawHeader(HttpTestServer.SET_TRANSACTION_NAME, doCat.toString)))).mapTo[HttpResponse]
   } yield {
     system.log.info("Request-Level API: received {} response with {} bytes",
       response.status, response.entity.data.length)
     response
   }
-
-
 }
 
 object SprayCanClientTest {
@@ -274,7 +209,7 @@ trait ConnectionLevelApiDemo {
   def demoConnectionLevelApi(host: String, port: Integer, doCat: Boolean)(implicit system: ActorSystem): Future[HttpResponse] = {
     val actor = system.actorOf(Props(new MyRequestActor(host, port)))
     AgentBridge.getAgent.getTransaction.registerAsyncActivity(nrContext)
-    val future = actor ? HttpRequest(GET, "/", headers = List(HttpHeaders.RawHeader(HttpTestServer.SLEEP_MS_HEADER_KEY, "1000"), HttpHeaders.RawHeader(HttpTestServer.DO_CAT, doCat.toString)))
+    val future = actor ? HttpRequest(GET, "/", headers = List(HttpHeaders.RawHeader(HttpTestServer.SLEEP_MS_HEADER_KEY, "1000"), HttpHeaders.RawHeader(HttpTestServer.SET_TRANSACTION_NAME, doCat.toString)))
     future.mapTo[HttpResponse]
   }
 
@@ -342,5 +277,4 @@ trait ConnectionLevelApiDemo {
         context.stop(self)
     }
   }
-
 }

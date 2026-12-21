@@ -7,7 +7,6 @@
 
 package com.nr.agent.instrumentation.httpclient;
 
-import com.newrelic.agent.introspec.CatHelper;
 import com.newrelic.agent.introspec.ExternalRequest;
 import com.newrelic.agent.introspec.HttpTestServer;
 import com.newrelic.agent.introspec.InstrumentationTestConfig;
@@ -215,77 +214,6 @@ public class HttpClient5Test {
     }
 
     @Test
-    public void testCatClassic() throws Exception {
-        testCat(false, false);
-    }
-
-    @Test
-    public void testCatAsync() throws Exception {
-        testCat(true, false);
-    }
-
-    @Test
-    public void testCatAsyncWithMessage() throws Exception {
-        testCat(true, true);
-    }
-
-    private void testCat(boolean async, boolean withMessage) throws Exception {
-        Introspector introspector = InstrumentationTestRunner.getIntrospector();
-        URI endpoint = server.getEndPoint();
-        String host = endpoint.getHost();
-
-        String methodName = "httpClientExternalClassic";
-        if (async) {
-            if (withMessage) {
-                httpClientExternalAsyncWithMessage(endpoint.toURL().toString(), true);
-                methodName = "httpClientExternalAsyncWithMessage";
-            } else {
-                httpClientExternalAsync(endpoint.toURL().toString(), true);
-                methodName = "httpClientExternalAsync";
-            }
-        } else {
-            httpClientExternalClassic(endpoint.toURL().toString(), true);
-        }
-
-        // transaction
-        String txName = "OtherTransaction/Custom/com.nr.agent.instrumentation.httpclient.HttpClient5Test/"+methodName;
-        assertEquals(2, introspector.getFinishedTransactionCount());
-        Collection<String> names = introspector.getTransactionNames();
-        assertEquals(2, names.size());
-        assertTrue(names.contains(server.getServerTransactionName()));
-        assertTrue(names.contains(txName));
-
-        // scoped metrics
-        assertEquals(1, MetricsHelper.getScopedMetricCount(txName, "ExternalTransaction/" + host + "/"
-                + server.getCrossProcessId() + "/" + server.getServerTransactionName()));
-        assertEquals(1, MetricsHelper.getScopedMetricCount(txName,
-                "Java/com.nr.agent.instrumentation.httpclient.HttpClient5Test/"+methodName));
-
-        // unscoped metrics
-        assertEquals(1, MetricsHelper.getUnscopedMetricCount("ExternalTransaction/" + host + "/"
-                + server.getCrossProcessId() + "/" + server.getServerTransactionName()));
-        assertEquals(1, MetricsHelper.getUnscopedMetricCount("External/" + host + "/all"));
-        assertEquals(1, MetricsHelper.getUnscopedMetricCount("External/all"));
-        assertEquals(1, MetricsHelper.getUnscopedMetricCount("External/allOther"));
-
-        // events
-        Collection<TransactionEvent> transactionEvents = introspector.getTransactionEvents(txName);
-        assertEquals(1, transactionEvents.size());
-        TransactionEvent transactionEvent = transactionEvents.iterator().next();
-        assertEquals(1, transactionEvent.getExternalCallCount());
-        assertTrue(transactionEvent.getExternalDurationInSec() > 0);
-
-        CatHelper.verifyOneSuccessfulCat(introspector, txName);
-
-        // external request information
-        Collection<ExternalRequest> externalRequests = introspector.getExternalRequests(txName);
-        assertEquals(1, externalRequests.size());
-        ExternalRequest externalRequest = externalRequests.iterator().next();
-        assertEquals(1, externalRequest.getCount());
-        assertEquals(host, externalRequest.getHostname());
-    }
-
-    @Test
     public void testHostWithoutScheme() throws Exception {
         externalRequest(server.getEndPoint());
 
@@ -305,7 +233,7 @@ public class HttpClient5Test {
     private void httpClientExternalClassic(String host, boolean doCat) throws IOException {
         try (CloseableHttpClient httpClient = HttpClients.createDefault()) {
             HttpGet httpget = new HttpGet(host);
-            httpget.addHeader(HttpTestServer.DO_CAT, String.valueOf(doCat));
+            httpget.addHeader(HttpTestServer.SET_TRANSACTION_NAME, String.valueOf(doCat));
             HttpClientResponseHandler<String> responseHandler = new BasicHttpClientResponseHandler();
             httpClient.<String>execute(httpget, responseHandler);
         }
@@ -316,7 +244,7 @@ public class HttpClient5Test {
         try (CloseableHttpAsyncClient httpAsyncClient = HttpAsyncClients.createDefault()) {
             httpAsyncClient.start();
             SimpleHttpRequest request = SimpleRequestBuilder.get(host).build();
-            request.addHeader(HttpTestServer.DO_CAT, String.valueOf(doCat));
+            request.addHeader(HttpTestServer.SET_TRANSACTION_NAME, String.valueOf(doCat));
             Future<SimpleHttpResponse> future = httpAsyncClient.execute(request, null);
             SimpleHttpResponse response = future.get();
         } catch (ExecutionException ee) {
@@ -329,7 +257,7 @@ public class HttpClient5Test {
         try (CloseableHttpAsyncClient httpAsyncClient = HttpAsyncClients.createDefault()) {
             httpAsyncClient.start();
             SimpleHttpRequest request = SimpleRequestBuilder.get(host).build();
-            request.addHeader(HttpTestServer.DO_CAT, String.valueOf(doCat));
+            request.addHeader(HttpTestServer.SET_TRANSACTION_NAME, String.valueOf(doCat));
             final AsyncRequestProducer requestProducer = new BasicRequestProducer(request,
                     AsyncEntityProducers.create("", ContentType.TEXT_PLAIN));
             Future<Message<HttpResponse, String>> response = httpAsyncClient.execute(
@@ -350,9 +278,8 @@ public class HttpClient5Test {
         try (CloseableHttpClient client = HttpClients.createDefault()) {
             final HttpHost httpHost = new HttpHost(endpoint.getScheme(), endpoint.getHost(), endpoint.getPort());
             final HttpPost httpPost = new HttpPost(URI.create("/qw"));
-            httpPost.addHeader(HttpTestServer.DO_CAT, "false");
+            httpPost.addHeader(HttpTestServer.SET_TRANSACTION_NAME, "false");
             client.execute(httpHost, httpPost);
         }
     }
-
 }

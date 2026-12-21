@@ -43,11 +43,6 @@ public class HttpServerRule extends ExternalResource implements HttpTestServer {
     }
 
     @Override
-    public String getCrossProcessId() {
-        return server.getCrossProcessId();
-    }
-
-    @Override
     public void close() throws IOException {
         server.close();
     }

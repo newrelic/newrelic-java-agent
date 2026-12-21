@@ -12,7 +12,6 @@ import com.newrelic.agent.introspec.InstrumentationTestRunner;
 import com.newrelic.agent.introspec.Introspector;
 import com.newrelic.agent.introspec.TraceSegment;
 import com.newrelic.agent.introspec.TracedMetricData;
-import com.newrelic.agent.introspec.TransactionEvent;
 import com.newrelic.agent.introspec.TransactionTrace;
 import com.newrelic.api.agent.NewRelic;
 import com.newrelic.api.agent.Trace;
@@ -24,7 +23,6 @@ import com.rabbitmq.client.ConnectionFactory;
 import com.rabbitmq.client.DefaultConsumer;
 import com.rabbitmq.client.Envelope;
 import com.rabbitmq.client.GetResponse;
-import com.rabbitmq.client.QueueingConsumer;
 import io.arivera.oss.embedded.rabbitmq.EmbeddedRabbitMq;
 import io.arivera.oss.embedded.rabbitmq.EmbeddedRabbitMqConfig;
 import io.arivera.oss.embedded.rabbitmq.PredefinedVersion;
@@ -184,86 +182,6 @@ public class RabbitMQTest {
         Map<String, TracedMetricData> metrics = introspector.getMetricsForTransaction(expectedTransactionName);
         //Do not record consume metric, message has already been delivered
         assertFalse(metrics.containsKey("MessageBroker/RabbitMQ/Exchange/Consume/Named/Default"));
-    }
-
-    @Test
-    public void testCat() throws IOException, InterruptedException {
-        final Map<String, Object> deliveryHeaders = new HashMap<>();
-        final Map<String, Object> consumerHeaders = new HashMap<>();
-
-        final String queueName = UUID.randomUUID().toString();
-        final String replyMessage = "reply";
-        final String exchangeName = "MyFavoriteExchange";
-
-        channel.exchangeDeclare(exchangeName, "topic");
-        channel.queueDeclare(queueName, false, false, true, Collections.<String, Object>emptyMap());
-        channel.queueBind(queueName, exchangeName, queueName);
-
-        channel.basicConsume(queueName, new DefaultConsumer(channel) {
-            @Override
-            public void handleDelivery(String consumerTag, Envelope envelope, AMQP.BasicProperties properties,
-                    byte[] body) throws IOException {
-                channel.basicPublish(DEFAULT_EXCHANGE, properties.getReplyTo(), new AMQP.BasicProperties(),
-                        replyMessage.getBytes());
-                consumerHeaders.putAll(properties.getHeaders());
-            }
-        });
-
-        Thread thread = new Thread(new Runnable() {
-            @Override
-            @Trace(dispatcher = true)
-            public void run() {
-                NewRelic.setTransactionName("Category", "Sender");
-                try {
-                    String tempQueue = channel.queueDeclare().getQueue();
-                    AMQP.BasicProperties.Builder builder = new AMQP.BasicProperties().builder();
-                    builder.replyTo(tempQueue);
-                    channel.basicPublish(exchangeName, queueName, builder.build(), "message".getBytes());
-
-                    QueueingConsumer queueingConsumer = new QueueingConsumer(channel);
-                    channel.basicConsume(tempQueue, true, queueingConsumer);
-
-                    // block
-                    QueueingConsumer.Delivery delivery = queueingConsumer.nextDelivery();
-                    deliveryHeaders.putAll(delivery.getProperties().getHeaders());
-                    assertEquals(replyMessage, new String(delivery.getBody()));
-                } catch (IOException | InterruptedException ignored) {
-                }
-            }
-        });
-
-        thread.start();
-        thread.join(2000);
-
-        Introspector introspector = InstrumentationTestRunner.getIntrospector();
-
-        String senderTransactioName = "OtherTransaction/Category/Sender";
-        String messageListenerTransactionName = "OtherTransaction/Message/RabbitMQ/Exchange/Named/MyFavoriteExchange";
-
-        Collection<String> transactionNames = introspector.getTransactionNames();
-        assertTrue(transactionNames.contains(senderTransactioName));
-        assertTrue(transactionNames.contains(messageListenerTransactionName));
-
-        Map<String, TracedMetricData> senderMetrics = introspector.getMetricsForTransaction(senderTransactioName);
-        assertTrue(senderMetrics.containsKey("MessageBroker/RabbitMQ/Exchange/Produce/Named/MyFavoriteExchange"));
-        assertTrue(senderMetrics.containsKey("MessageBroker/RabbitMQ/Exchange/Consume/Named/Default"));
-
-        Map<String, TracedMetricData> messageListenerMetrics = introspector.getMetricsForTransaction(messageListenerTransactionName);
-        //Do not record consume metric in listener
-        assertFalse(messageListenerMetrics.containsKey("MessageBroker/RabbitMQ/Exchange/Consume/Named/MyFavoriteExchange"));
-        assertTrue(messageListenerMetrics.containsKey("MessageBroker/RabbitMQ/Exchange/Produce/Named/Default"));
-
-        // Test one-way CAT. Both transactions do a publish/consume
-        assertTrue(consumerHeaders.containsKey("NewRelicTransaction"));
-        assertTrue(consumerHeaders.containsKey("NewRelicID"));
-        assertTrue(deliveryHeaders.containsKey("NewRelicTransaction"));
-        assertTrue(deliveryHeaders.containsKey("NewRelicID"));
-
-        TransactionEvent senderEvent = introspector.getTransactionEvents(senderTransactioName).iterator().next();
-        TransactionEvent messageListenerEvent = introspector.getTransactionEvents(
-                messageListenerTransactionName).iterator().next();
-        assertEquals(senderEvent.getMyGuid(), messageListenerEvent.getReferrerGuid());
-        assertEquals(senderEvent.getMyPathHash(), messageListenerEvent.getReferringPathHash());
     }
 
     @Trace(dispatcher = true)

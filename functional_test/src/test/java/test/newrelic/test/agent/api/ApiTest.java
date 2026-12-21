@@ -44,7 +44,6 @@ import com.newrelic.api.agent.ExtendedRequest;
 import com.newrelic.api.agent.ExternalParameters;
 import com.newrelic.api.agent.GenericParameters;
 import com.newrelic.api.agent.HeaderType;
-import com.newrelic.api.agent.HttpParameters;
 import com.newrelic.api.agent.MessageConsumeParameters;
 import com.newrelic.api.agent.MessageProduceParameters;
 import com.newrelic.api.agent.NewRelic;
@@ -90,7 +89,6 @@ import java.util.regex.Pattern;
 
 public class ApiTest implements TransactionListener {
     ApiTestHelper apiTestHelper = new ApiTestHelper();
-    private static final String CAT_CONFIG_FILE = "configs/cross_app_tracing_test.yml";
     private static final String HIGH_SECURITY_CONFIG_FILE = "configs/high_security_config.yml";
     public static String HOSTNAME = Hostname.getHostname(ServiceFactory.getConfigService().getDefaultAgentConfig());
     private static final ClassLoader CLASS_LOADER = ApiTest.class.getClassLoader();
@@ -1709,63 +1707,6 @@ public class ApiTest implements TransactionListener {
         Assert.assertEquals("External/localhost/HttpClient/execute", rootTracer.getMetricName());
     }
 
-    /* External/CAT - FIT to Public API */
-
-    @Test
-    public void testExternalCatAPI() throws Exception {
-        // override default agent config to disabled distributed tracing and use CAT instead
-        EnvironmentHolder holder = setupEnvironmentHolder(CAT_CONFIG_FILE, "cat_enabled_dt_disabled_test");
-        TestServer server = new TestServer(8088);
-
-        try {
-            server.start();
-            runTestExternalCatAPI();
-        } catch (IOException e) {
-            e.printStackTrace();
-            Assert.fail();
-        } finally {
-            Transaction.clearTransaction();
-            server.closeAllConnections();
-            holder.close();
-        }
-    }
-
-    @Trace(dispatcher = true)
-    private void runTestExternalCatAPI() {
-
-        URL myURL = null;
-        try {
-            Thread.sleep(1000);
-            myURL = new URL("http://localhost:8088");
-            HttpUriRequest request = RequestBuilder.get().setUri(myURL.toURI()).build();
-
-            ApiTestHelper.OutboundWrapper outboundWrapper = new ApiTestHelper.OutboundWrapper(request, HeaderType.HTTP);
-            com.newrelic.api.agent.TracedMethod tracedMethod = NewRelic.getAgent().getTracedMethod();
-            tracedMethod.addOutboundRequestHeaders(outboundWrapper);
-
-            CloseableHttpClient connection = HttpClientBuilder.create().build();
-            CloseableHttpResponse response = connection.execute(request);
-
-            ApiTestHelper.InboundWrapper inboundHeaders = new ApiTestHelper.InboundWrapper(response, HeaderType.HTTP);
-            ExternalParameters params = HttpParameters
-                    .library("HttpClient")
-                    .uri(myURL.toURI())
-                    .procedure("execute")
-                    .inboundHeaders(inboundHeaders)
-                    .build();
-            NewRelic.getAgent().getTransaction().getTracedMethod().reportAsExternal(params);
-
-            Tracer rootTracer = Transaction.getTransaction().getRootTracer();
-            rootTracer.finish(0, null);
-
-            Map<String, Object> attributes = rootTracer.getAgentAttributes();
-            Assert.assertNotNull(attributes.get("transaction_guid"));
-        } catch (Exception e) {
-            e.printStackTrace();
-            Assert.fail();
-        }
-    }
-
     /* Datastore - FIT to Public API */
 
     @Test
@@ -1877,8 +1818,6 @@ public class ApiTest implements TransactionListener {
 
     @Test
     public void testMessagingAPI() throws Exception {
-        // override default agent config to disabled distributed tracing and use CAT instead
-        EnvironmentHolder holder = setupEnvironmentHolder(CAT_CONFIG_FILE, "cat_enabled_dt_disabled_test");
         MessagingTestServer server = new MessagingTestServer(8088);
 
         try {
@@ -1892,15 +1831,12 @@ public class ApiTest implements TransactionListener {
         } finally {
             Transaction.clearTransaction();
             server.closeAllConnections();
-            holder.close();
         }
     }
 
 
     @Test
     public void testMessagingAPIWithHostAndPort() throws Exception {
-        // override default agent config to disabled distributed tracing and use CAT instead
-        EnvironmentHolder holder = setupEnvironmentHolder(CAT_CONFIG_FILE, "cat_enabled_dt_disabled_test");
         MessagingTestServer server = new MessagingTestServer(8088);
 
         try {
@@ -1914,7 +1850,6 @@ public class ApiTest implements TransactionListener {
         } finally {
             Transaction.clearTransaction();
             server.closeAllConnections();
-            holder.close();
         }
     }
 
@@ -1937,8 +1872,6 @@ public class ApiTest implements TransactionListener {
                     .build();
             NewRelic.getAgent().getTracedMethod().reportAsExternal(messageProduceParameters);
 
-            Assert.assertTrue(request.getHeaders("NewRelicID").length != 0);
-            Assert.assertTrue(request.getHeaders("NewRelicTransaction").length != 0);
 
             CloseableHttpClient connection = HttpClientBuilder.create().build();
             CloseableHttpResponse response = connection.execute(request);
@@ -1952,7 +1885,6 @@ public class ApiTest implements TransactionListener {
                     .build();
             NewRelic.getAgent().getTracedMethod().reportAsExternal(messageResponseParameters);
 
-            Assert.assertTrue(response.getHeaders("NewRelicAppData").length != 0);
         } catch (Exception e) {
             e.printStackTrace();
             Assert.fail();
@@ -1979,8 +1911,6 @@ public class ApiTest implements TransactionListener {
                     .build();
             NewRelic.getAgent().getTracedMethod().reportAsExternal(messageProduceParameters);
 
-            Assert.assertTrue(request.getHeaders("NewRelicID").length != 0);
-            Assert.assertTrue(request.getHeaders("NewRelicTransaction").length != 0);
 
             CloseableHttpClient connection = HttpClientBuilder.create().build();
             CloseableHttpResponse response = connection.execute(request);
@@ -1994,7 +1924,6 @@ public class ApiTest implements TransactionListener {
                     .build();
             NewRelic.getAgent().getTracedMethod().reportAsExternal(messageResponseParameters);
 
-            Assert.assertTrue(response.getHeaders("NewRelicAppData").length != 0);
         } catch (Exception e) {
             e.printStackTrace();
             Assert.fail();

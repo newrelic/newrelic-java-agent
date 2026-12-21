@@ -36,54 +36,6 @@ public class AsyncHttpClient2_0_0Tests {
     public HttpServerRule server = new HttpServerRule();
 
     @Test
-    public void testCat() throws Exception {
-        Introspector introspector = InstrumentationTestRunner.getIntrospector();
-        URI endpoint = server.getEndPoint();
-        int status = makeAsyncRequest(endpoint.toURL().toString());
-        assertEquals(200, status);
-
-        // transaction
-        String txName = "OtherTransaction/Custom/com.nr.agent.instrumentation.asynchttpclient.AsyncHttpClient2_0_0Tests/makeAsyncRequest";
-        assertEquals(2, introspector.getFinishedTransactionCount());
-        Collection<String> names = introspector.getTransactionNames();
-        assertEquals(2, names.size());
-        assertTrue(names.contains(server.getServerTransactionName()));
-        assertTrue(names.contains(txName));
-
-        // scoped metrics
-        assertEquals(1, MetricsHelper.getScopedMetricCount(txName, "ExternalTransaction/" + endpoint.getHost() + "/"
-                + server.getCrossProcessId() + "/" + server.getServerTransactionName()));
-        assertEquals(1, MetricsHelper.getScopedMetricCount(txName,
-                "Java/com.nr.agent.instrumentation.asynchttpclient.AsyncHttpClient2_0_0Tests/makeAsyncRequest"));
-
-        // unscoped metrics
-        assertEquals(1, MetricsHelper.getUnscopedMetricCount("ExternalTransaction/" + endpoint.getHost() + "/"
-                + server.getCrossProcessId() + "/" + server.getServerTransactionName()));
-        assertEquals(1, MetricsHelper.getUnscopedMetricCount("External/" + endpoint.getHost() + "/all"));
-        assertEquals(1, MetricsHelper.getUnscopedMetricCount("External/all"));
-        assertEquals(1, MetricsHelper.getUnscopedMetricCount("External/allOther"));
-
-        // events
-        Collection<TransactionEvent> transactionEvents = introspector.getTransactionEvents(txName);
-        assertEquals(1, transactionEvents.size());
-        TransactionEvent transactionEvent = transactionEvents.iterator().next();
-        assertEquals(1, transactionEvent.getExternalCallCount());
-        assertTrue(transactionEvent.getExternalDurationInSec() > 0);
-
-        CatHelper.verifyOneSuccessfulCat(introspector, txName);
-
-        // external request information
-        Collection<ExternalRequest> externalRequests = introspector.getExternalRequests(txName);
-        assertEquals(1, externalRequests.size());
-        ExternalRequest externalRequest = externalRequests.iterator().next();
-        assertEquals(1, externalRequest.getCount());
-        assertEquals(endpoint.getHost(), externalRequest.getHostname());
-        assertEquals(Integer.valueOf(200), externalRequest.getStatusCode());
-        assertEquals("OK", externalRequest.getStatusText());
-
-    }
-
-    @Test
     public void testSuccess() throws Exception {
         Introspector introspector = InstrumentationTestRunner.getIntrospector();
         URI endpoint = server.getEndPoint();

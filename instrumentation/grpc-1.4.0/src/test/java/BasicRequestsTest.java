@@ -7,7 +7,6 @@
 
 import app.TestClient;
 import app.TestServer;
-import com.newrelic.agent.introspec.CatHelper;
 import com.newrelic.agent.introspec.ErrorEvent;
 import com.newrelic.agent.introspec.InstrumentationTestConfig;
 import com.newrelic.agent.introspec.InstrumentationTestRunner;
@@ -105,7 +104,6 @@ public class BasicRequestsTest {
 
         Introspector introspector = InstrumentationTestRunner.getIntrospector();
         Collection<ErrorEvent> errorEvents = introspector.getErrorEvents();
-        CatHelper.verifyOneSuccessfulCat(introspector, clientTxName, serverTxName);
         assertEquals(1, errorEvents.size());
     }
 
@@ -123,8 +121,6 @@ public class BasicRequestsTest {
 
         Introspector introspector = InstrumentationTestRunner.getIntrospector();
         Collection<ErrorEvent> errorEvents = introspector.getErrorEvents();
-        CatHelper.verifyOneSuccessfulCat(introspector, clientTxName, serverTxName);
         assertEquals(1, errorEvents.size());
     }
-
 }
