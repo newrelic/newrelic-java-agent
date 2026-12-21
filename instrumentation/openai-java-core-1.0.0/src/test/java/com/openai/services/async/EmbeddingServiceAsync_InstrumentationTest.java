@@ -65,7 +65,7 @@ public class EmbeddingServiceAsync_InstrumentationTest {
     @Test
     public void testEmbeddingAsyncAttributes() throws Exception {
 
-        CreateEmbeddingResponse result = createEmbeddingInTransactionAsync().get();
+        createEmbeddingAttributesCheckAsync().get();
         Event embedding = introspector.getCustomEvents(LLM_EMBEDDING).iterator().next();
         assertLlmEmbeddingAttributes(embedding, MODEL, RESPONSE_MODEL, INPUT);
     }
@@ -74,7 +74,7 @@ public class EmbeddingServiceAsync_InstrumentationTest {
     public void testEmbeddingAsyncServiceException() throws Exception {
 
         try {
-            createEmbeddingInTransactionAsync(buildBadRequestException()).get();
+            createEmbeddingInTransactionAsyncWithException(buildBadRequestException()).get();
             fail("weave should rethrow");
         } catch (ExecutionException | InterruptedException expected) {}
 
@@ -96,7 +96,14 @@ public class EmbeddingServiceAsync_InstrumentationTest {
     }
 
     @Trace(dispatcher = true)
-    private CompletableFuture<CreateEmbeddingResponse> createEmbeddingInTransactionAsync(OpenAIException exception) {
+    private CompletableFuture<CreateEmbeddingResponse> createEmbeddingAttributesCheckAsync() {
+        NewRelic.addCustomParameter("llm.conversation_id", "conversation-id-value");
+        EmbeddingCreateParams params = buildParams();
+        return new EmbeddingServiceAsyncMock().create(params);
+    }
+
+    @Trace(dispatcher = true)
+    private CompletableFuture<CreateEmbeddingResponse> createEmbeddingInTransactionAsyncWithException(OpenAIException exception) {
         NewRelic.addCustomParameter("llm.conversation_id", "conversation-id-value");
         EmbeddingCreateParams params = buildParams();
         return new EmbeddingServiceAsyncMock(exception).create(params);

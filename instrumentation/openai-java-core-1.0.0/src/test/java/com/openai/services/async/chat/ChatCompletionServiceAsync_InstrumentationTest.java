@@ -73,7 +73,7 @@ public class ChatCompletionServiceAsync_InstrumentationTest {
 
     @Test
     public void testChatCompletionAsyncSummaryAndMessageAttributes() throws Exception{
-        createInTransactionAsync().get();
+        createChatCompletionAttributesCheckAsync().get();
         introspector.getFinishedTransactionCount(TimeUnit.SECONDS.toMillis(5));
 
         Event summary = introspector.getCustomEvents(LLM_CHAT_COMPLETION_SUMMARY).iterator().next();
@@ -83,7 +83,7 @@ public class ChatCompletionServiceAsync_InstrumentationTest {
     @Test
     public void testChatCompletionAsyncServiceException() throws Exception {
         try {
-            createInTransactionAsync(buildBadRequestException()).get();
+            createInTransactionAsyncWithException(buildBadRequestException()).get();
             fail("weave should rethrow");
         } catch (ExecutionException | InterruptedException expected) { }
 
@@ -116,7 +116,7 @@ public class ChatCompletionServiceAsync_InstrumentationTest {
 
     @Test
     public void testStreamingChatCompletionAsyncSummaryAndMessageAttributes() {
-        AsyncStreamResponse<ChatCompletionChunk> streamResponse = createStreamingInTransactionAsync();
+        AsyncStreamResponse<ChatCompletionChunk> streamResponse = createStreamingAttributesCheckAsync();
         streamResponse.subscribe(new AsyncStreamResponse.Handler<ChatCompletionChunk>() {
             @Override
             public void onNext(ChatCompletionChunk chatCompletionChunk) { }
@@ -154,7 +154,7 @@ public class ChatCompletionServiceAsync_InstrumentationTest {
     }
 
     @Trace(dispatcher = true)
-    private CompletableFuture<ChatCompletion> createInTransactionAsync(OpenAIException openAIException) {
+    private CompletableFuture<ChatCompletion> createInTransactionAsyncWithException(OpenAIException openAIException) {
         NewRelic.addCustomParameter("llm.conversation_id", "conversation-id-value");
         ChatCompletionCreateParams params = ChatCompletionCreateParams.builder()
                 .model(MODEL)
@@ -167,6 +167,30 @@ public class ChatCompletionServiceAsync_InstrumentationTest {
 
     @Trace(dispatcher = true)
     private AsyncStreamResponse<ChatCompletionChunk> createStreamingInTransactionAsync() {
+        NewRelic.addCustomParameter("llm.conversation_id", "conversation-id-value");
+        ChatCompletionCreateParams params = ChatCompletionCreateParams.builder()
+                .model(MODEL)
+                .addUserMessage(REQUEST_CONTENT)
+                .temperature(0.7)
+                .maxCompletionTokens(100L)
+                .build();
+        return new ChatCompletionServiceAsyncMock().createStreaming(params);
+    }
+
+    @Trace(dispatcher = true)
+    private CompletableFuture<ChatCompletion> createChatCompletionAttributesCheckAsync() {
+        NewRelic.addCustomParameter("llm.conversation_id", "conversation-id-value");
+        ChatCompletionCreateParams params = ChatCompletionCreateParams.builder()
+                .model(MODEL)
+                .addUserMessage(REQUEST_CONTENT)
+                .temperature(0.7)
+                .maxCompletionTokens(100L)
+                .build();
+        return new ChatCompletionServiceAsyncMock().create(params);
+    }
+
+    @Trace(dispatcher = true)
+    private AsyncStreamResponse<ChatCompletionChunk> createStreamingAttributesCheckAsync() {
         NewRelic.addCustomParameter("llm.conversation_id", "conversation-id-value");
         ChatCompletionCreateParams params = ChatCompletionCreateParams.builder()
                 .model(MODEL)
