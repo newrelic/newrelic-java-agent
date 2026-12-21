@@ -103,10 +103,6 @@ public class InboundHeaderStateTest {
     @Test
     public void testNullHeaders() throws UnsupportedEncodingException {
         ihs = new InboundHeaderState(tx, null);
-        assertNull(ihs.getClientCrossProcessId());
-        assertNull(ihs.getInboundTripId());
-        assertNull(ihs.getReferrerGuid());
-        assertNull(ihs.getReferringPathHash());
         assertEquals(-1L, ihs.getRequestContentLength());
     }
 
@@ -115,13 +111,8 @@ public class InboundHeaderStateTest {
         when(request.getHeader("Content-Length")).thenReturn("42");
 
         assertFalse(distributedTracingConfig.isEnabled());
-        assertTrue(crossProcessConfig.isCrossApplicationTracing());
 
         ihs = new InboundHeaderState(tx, request);
-        assertNull(ihs.getClientCrossProcessId());
-        assertNull(ihs.getInboundTripId());
-        assertNull(ihs.getReferrerGuid());
-        assertNull(ihs.getReferringPathHash());
         assertEquals(42L, ihs.getRequestContentLength());
     }
 
@@ -210,111 +201,11 @@ public class InboundHeaderStateTest {
         assertEquals(obfuscatedSyntheticsInfoHeader, ihs.getUnparsedSyntheticsInfoHeader());
     }
 
-    @Test
-    public void testBadNRHeaders1() {
-        when(request.getHeader("X-Foo")).thenReturn("FOO");
-        when(request.getHeader(HeadersUtil.NEWRELIC_APP_DATA_HEADER)).thenReturn("FOO");
 
-        assertFalse(distributedTracingConfig.isEnabled());
-        assertTrue(crossProcessConfig.isCrossApplicationTracing());
 
-        ihs = new InboundHeaderState(tx, request);
-        assertNull(ihs.getClientCrossProcessId());
-        assertNull(ihs.getInboundTripId());
-        assertNull(ihs.getReferrerGuid());
-        assertNull(ihs.getReferringPathHash());
-        assertEquals(-1L, ihs.getRequestContentLength());
-    }
 
-    @Test
-    public void testBadNRHeaders2() {
-        when(request.getHeader("X-Bar")).thenReturn("BAR");
-        when(request.getHeader(HeadersUtil.NEWRELIC_ID_HEADER)).thenReturn("BAR");
 
-        assertFalse(distributedTracingConfig.isEnabled());
-        assertTrue(crossProcessConfig.isCrossApplicationTracing());
 
-        ihs = new InboundHeaderState(tx, request);
-        assertNull(ihs.getClientCrossProcessId());
-        assertNull(ihs.getInboundTripId());
-        assertNull(ihs.getReferrerGuid());
-        assertNull(ihs.getReferringPathHash());
-        assertEquals(-1L, ihs.getRequestContentLength());
-    }
-
-    @Test
-    public void testBadNRHeaders3() {
-        when(request.getHeader("X-Baz")).thenReturn("BAZ");
-        when(request.getHeader(HeadersUtil.NEWRELIC_TRANSACTION_HEADER)).thenReturn("BAZ");
-
-        assertFalse(distributedTracingConfig.isEnabled());
-        assertTrue(crossProcessConfig.isCrossApplicationTracing());
-
-        ihs = new InboundHeaderState(tx, request);
-        assertNull(ihs.getClientCrossProcessId());
-        assertNull(ihs.getInboundTripId());
-        assertNull(ihs.getReferrerGuid());
-        assertNull(ihs.getReferringPathHash());
-        assertEquals(-1L, ihs.getRequestContentLength());
-    }
-
-    @Test
-    public void testBadNRHeaders4() {
-        when(request.getHeader("X-Foo")).thenReturn("FOO");
-        when(request.getHeader("X-Bar")).thenReturn("BAR");
-        when(request.getHeader("X-Baz")).thenReturn("BAZ");
-        when(request.getHeader("Content-Length")).thenReturn("One would expect a number here.");
-
-        assertFalse(distributedTracingConfig.isEnabled());
-        assertTrue(crossProcessConfig.isCrossApplicationTracing());
-
-        ihs = new InboundHeaderState(tx, request);
-        assertNull(ihs.getClientCrossProcessId());
-        assertNull(ihs.getInboundTripId());
-        assertNull(ihs.getReferrerGuid());
-        assertNull(ihs.getReferringPathHash());
-        assertEquals(-1L, ihs.getRequestContentLength());
-    }
-
-    @Test
-    public void testBadNRHeaders5() {
-        when(request.getHeader("X-Foo")).thenReturn("FOO");
-        when(request.getHeader("X-Bar")).thenReturn("BAR");
-        when(request.getHeader("X-Baz")).thenReturn("BAZ");
-
-        when(request.getHeader(HeadersUtil.NEWRELIC_APP_DATA_HEADER)).thenReturn(
-                "[\"6#66\",\"WebTransaction\\/test\\/test\",Nan,NotAFloat,NotAnInt,\"NotAHexString\"]");
-
-        assertFalse(distributedTracingConfig.isEnabled());
-        assertTrue(crossProcessConfig.isCrossApplicationTracing());
-
-        ihs = new InboundHeaderState(tx, request);
-        assertNull(ihs.getClientCrossProcessId());
-        assertNull(ihs.getInboundTripId());
-        assertNull(ihs.getReferrerGuid());
-        assertNull(ihs.getReferringPathHash());
-        assertEquals(-1L, ihs.getRequestContentLength());
-    }
-
-    @Test
-    public void testBadNRHeaders6() {
-        when(request.getHeader("X-Foo")).thenReturn("FOO");
-        when(request.getHeader("X-Bar")).thenReturn("BAR");
-        when(request.getHeader("X-Baz")).thenReturn("BAZ");
-
-        when(request.getHeader(HeadersUtil.NEWRELIC_TRANSACTION_HEADER)).thenReturn(
-                "[\"ee8e5ef1a374c0ec\",NotABoolean,\"ee8eZZZZZZc0ec\",\"8fZZZZ90\"]");
-
-        assertFalse(distributedTracingConfig.isEnabled());
-        assertTrue(crossProcessConfig.isCrossApplicationTracing());
-
-        ihs = new InboundHeaderState(tx, request);
-        assertNull(ihs.getClientCrossProcessId());
-        assertNull(ihs.getInboundTripId());
-        assertNull(ihs.getReferrerGuid());
-        assertNull(ihs.getReferringPathHash());
-        assertEquals(-1L, ihs.getRequestContentLength());
-    }
 
     public Map<String, String> createHeaderMap() {
         Map<String, String> headerMap = new HashMap<>();
