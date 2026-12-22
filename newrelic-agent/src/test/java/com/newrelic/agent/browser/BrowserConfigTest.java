@@ -165,6 +165,27 @@ public class BrowserConfigTest {
     }
 
     @Test
+    public void getBrowserAgentHeaderScript_withProblematicCharactersInConnectResponseLoader_insertsLoaderUnchanged() throws Exception {
+        setupServiceManager(true, true);
+        // Characters and sequences that commonly get mangled by escaping, regex replacement, or format-string handling.
+        // A literal closing script tag is excluded because the agent intentionally rejects it.
+        String loader = "var q=\"double\\\"quote\",s='single\\'quote',b=\"back\\\\slash\";"
+                + "var r=\"$1 \\$ ${x} %s %d %% {0} {1} '' \\n \\u0041 \\\\u0041\";"
+                + "var h=\"<!-- --> <![CDATA[ ]]> <\\/script> <script> &amp; &lt; &#x27; <img src=x onerror=alert(1)>\";"
+                + "var u=\"    é 中文 😀 \u0000 \t\";"
+                + "var t=`tpl ${1+1}`;// trailing line comment\n/* block */ var done=true;";
+        Map<String, Object> serverData = new HashMap<>(createBrowserConfig(true));
+        serverData.put(AgentConfigImpl.APP_NAME, APP_NAME);
+        serverData.put(BrowserConfig.JS_AGENT_LOADER, loader);
+
+        BrowserConfig beaconConfig = BrowserConfigFactory.createBrowserConfig(APP_NAME, AgentConfigImpl.createAgentConfig(serverData));
+
+        Assert.assertNotNull(beaconConfig);
+        String value = beaconConfig.getBrowserAgentHeaderScript(BrowserTransactionStateImpl.create(createTransaction()));
+        Assert.assertTrue(value.endsWith(";\n" + loader + END_SCRIPT));
+    }
+
+    @Test
     public void createBrowserConfig_withClosingScriptTagInLoader_throwsException() {
         setupServiceManager(true, true);
         for (String loader : Arrays.asList("var a=1;</script><script>alert(1)", "var a=1;</SCRIPT >", "var a=1;</sCrIpT")) {
