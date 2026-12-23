@@ -10,6 +10,7 @@ package io.opentelemetry.sdk.trace;
 import com.newrelic.agent.bridge.AgentBridge;
 import com.newrelic.agent.bridge.ExitTracer;
 import com.newrelic.agent.bridge.datastore.SqlQueryConverter;
+import com.newrelic.agent.bridge.logging.AppLoggingUtils;
 import com.newrelic.agent.bridge.opentelemetry.SpanEvent;
 import com.newrelic.agent.bridge.opentelemetry.SpanLink;
 import com.newrelic.agent.tracers.Tracer;
@@ -246,9 +247,13 @@ public class ExitTracerSpan implements ReadWriteSpan {
                     return this;
                 } else {
                     this.status = StatusData.create(statusCode, description);
-                    return this;
                 }
             }
+            if (statusCode == StatusCode.ERROR && description != null && !description.isEmpty() && AppLoggingUtils.isApplicationLoggingEnabled()
+                    && AppLoggingUtils.isApplicationLoggingForwardingEnabled() && AppLoggingUtils.isApplicationLoggingCaptureErrorsEnabled()) {
+                NewRelic.noticeError(description);
+            }
+            return this;
         }
     }
 

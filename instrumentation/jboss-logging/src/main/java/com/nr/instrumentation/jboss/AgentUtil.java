@@ -101,6 +101,9 @@ public class AgentUtil {
                 }
 
                 AgentBridge.getAgent().getLogSender().recordLogEvent(logEventMap);
+                if (level != null) {
+                    AppLoggingUtils.reportLoggedErrorIfEnabled(level.getName(), message, throwable);
+                }
             }
         }
     }
