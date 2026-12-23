@@ -143,8 +143,8 @@ public class CrossProcessTransactionStateImplTest {
 
         DistributedTracePayloadImpl payload = DistributedTracePayloadImpl.createDistributedTracePayload("14", "15", txGuid, 1.678f);
 
-        when(crossProcessConfig.isCrossApplicationTracing()).thenReturn(true);
-        when(crossProcessConfig.getEncodingKey()).thenReturn(encodingKey);
+        when(crossProcessConfig.isCrossApplicationTracing()).thenReturn(false);
+        when(crossProcessConfig.getEncodingKey()).thenReturn(null);
 
         when(distributedTracingConfig.isEnabled()).thenReturn(true);
         when(distributedTracingConfig.isIncludeNewRelicHeader()).thenReturn(includeNewRelicHeader);

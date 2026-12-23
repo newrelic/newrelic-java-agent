@@ -84,8 +84,8 @@ public class InboundHeaderStateTest {
 
         when(inboundHeaders.getHeaderType()).thenReturn(HeaderType.HTTP);
         when(outboundHeaders.getHeaderType()).thenReturn(HeaderType.HTTP);
-        when(crossProcessConfig.getEncodingKey()).thenReturn(encodingKey);
-        when(crossProcessConfig.isCrossApplicationTracing()).thenReturn(true);
+        when(crossProcessConfig.getEncodingKey()).thenReturn(null);
+        when(crossProcessConfig.isCrossApplicationTracing()).thenReturn(false);
         when(distributedTracingConfig.isEnabled()).thenReturn(false);
         when(agentConfig.getDistributedTracingConfig()).thenReturn(distributedTracingConfig);
         when(tx.isIgnore()).thenReturn(false);
