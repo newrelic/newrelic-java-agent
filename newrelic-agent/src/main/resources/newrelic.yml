@@ -193,6 +193,11 @@ common: &default_settings
       # Example values: "info, debug"
       #log_level_denylist:
 
+      # When true, logs at ERROR, FATAL or CRITICAL level (that are not filtered out by log_level or log_level_denylist)
+      # are also reported as errors, as if the exception (or the message when there is no exception) was passed to the
+      # noticeError API. Only applies when log forwarding is enabled. The default is false.
+      #capture_errors: false
+
     # The agent will generate metrics to indicate the number of
     # application log events occurring at each distinct log level.
     metrics:

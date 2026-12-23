@@ -155,6 +155,9 @@ public class NRLogRecordBuilder implements LogRecordBuilder {
             if (AppLoggingUtils.isApplicationLoggingForwardingEnabled()) {
                 // Generate New Relic LogEvents
                 LogEventUtil.recordNewRelicLogEvent(logRecordData);
+                if (severity != null) {
+                    AppLoggingUtils.reportLoggedErrorIfEnabled(severity.toString(), body.asString(), null);
+                }
             }
         }
     }

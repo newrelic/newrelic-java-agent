@@ -13,6 +13,7 @@ import java.io.UnsupportedEncodingException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import java.util.Locale;
 
 public class AppLoggingUtils {
     public static final int DEFAULT_NUM_OF_LOG_EVENT_ATTRIBUTES = 11;
@@ -56,6 +57,7 @@ public class AppLoggingUtils {
     private static final boolean APP_LOGGING_FORWARDING_CONTEXT_DATA_DEFAULT_ENABLED = false;
     private static final boolean APP_LOGGING_REPORT_EMPTY_LOG_MESSAGES_DEFAULT = true;
     private static final boolean APP_LOGGING_PREFIX_CONTEXT_ATTRS_DEFAULT = true;
+    private static final boolean APP_LOGGING_FORWARDING_CAPTURE_ERRORS_DEFAULT = false;
 
     /**
      * Gets a String representing the agent linking metadata in blob format:
@@ -210,5 +212,58 @@ public class AppLoggingUtils {
     public static boolean isAppLoggingContextDataEnabled() {
         return NewRelic.getAgent().getConfig().getValue("application_logging.forwarding.context_data.enabled",
                 APP_LOGGING_FORWARDING_CONTEXT_DATA_DEFAULT_ENABLED);
+    }
+
+    /**
+     * Check if the application_logging forwarding capture_errors feature is enabled.
+     *
+     * @return true if enabled, else false
+     */
+    public static boolean isApplicationLoggingCaptureErrorsEnabled() {
+        return NewRelic.getAgent().getConfig().getValue("application_logging.forwarding.capture_errors",
+                APP_LOGGING_FORWARDING_CAPTURE_ERRORS_DEFAULT);
+    }
+
+    /**
+     * Report an ERROR-level log as an error, as if it had been passed to the noticeError API with expected=false.
+     * Does nothing unless application_logging.forwarding.capture_errors is true, the level is ERROR, FATAL, CRITICAL
+     * (or SEVERE, the java.util.logging equivalent) and the level is not in application_logging.forwarding.log_level_denylist.
+     * If a throwable is present it is reported, otherwise the log message is reported.
+     * Callers are responsible for checking that application logging and log forwarding are enabled.
+     *
+     * @param levelName name of the level the message was logged at
+     * @param message formatted log message, may be null
+     * @param throwable exception passed to the log call, may be null
+     */
+    public static void reportLoggedErrorIfEnabled(String levelName, String message, Throwable throwable) {
+        if (levelName == null || !isErrorLevel(levelName) || !isApplicationLoggingCaptureErrorsEnabled()
+                || isLogLevelDenied(levelName)) {
+            return;
+        }
+        if (throwable != null) {
+            NewRelic.noticeError(throwable);
+        } else if (message != null && !message.isEmpty()) {
+            NewRelic.noticeError(message);
+        }
+    }
+
+    private static boolean isErrorLevel(String levelName) {
+        // Strip numeric suffix of finer grained levels such as OpenTelemetry's ERROR2 or FATAL4
+        String level = levelName.trim().toUpperCase(Locale.ROOT).replaceAll("\\d+$", "");
+        return "ERROR".equals(level) || "FATAL".equals(level) || "CRITICAL".equals(level) || "SEVERE".equals(level);
+    }
+
+    private static boolean isLogLevelDenied(String levelName) {
+        String denylist = NewRelic.getAgent().getConfig().getValue("application_logging.forwarding.log_level_denylist", "");
+        if (denylist == null || denylist.isEmpty()) {
+            return false;
+        }
+        String level = levelName.trim().toUpperCase(Locale.ROOT);
+        for (String denied : denylist.split(",")) {
+            if (level.equals(denied.trim().toUpperCase(Locale.ROOT))) {
+                return true;
+            }
+        }
+        return false;
     }
 }
