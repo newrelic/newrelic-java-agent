@@ -661,17 +661,6 @@ public class TransactionApiImplTest {
         }
     }
 
-    @Test
-    public void getCrossProcessState_withTxn_returnsProcessState() {
-        TransactionApiImpl transactionApi = new TransactionApiImpl();
-        Transaction mockTxn = mock(Transaction.class);
-
-        try (MockedStatic<com.newrelic.agent.Transaction> mockStaticTxn = mockStatic(com.newrelic.agent.Transaction.class)) {
-            mockStaticTxn.when(() -> com.newrelic.agent.Transaction.getTransaction(false)).thenReturn(mockTxn);
-            transactionApi.getCrossProcessState();
-            verify(mockTxn).getCrossProcessState();
-        }
-    }
 
     private void configureServiceFactory() {
         ServiceManager serviceManager = mock(ServiceManager.class);

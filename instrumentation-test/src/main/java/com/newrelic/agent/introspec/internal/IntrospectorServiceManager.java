@@ -106,7 +106,7 @@ class IntrospectorServiceManager extends AbstractService implements ServiceManag
         config.put(AgentConfigImpl.APP_NAME, "TestApp");
         config.put("trim_stats", false);
         Map<String, Object> crossProcessConfig = new HashMap<>();
-        config.put("cross_application_tracing", Boolean.TRUE);
+        config.put("cross_application_tracing", Boolean.FALSE);
         config.put("cross_application_tracer", crossProcessConfig);
         crossProcessConfig.put("cross_process_id", "1xyz234#1xyz3333");
         crossProcessConfig.put("application_id", "1xyz3333");
