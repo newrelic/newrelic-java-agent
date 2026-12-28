@@ -218,6 +218,11 @@ public class AgentImpl implements com.newrelic.agent.bridge.Agent, Resource {
     }
 
     @Override
+    public boolean isLogErrorCaptureEnabled() {
+        return ServiceFactory.getConfigService().getDefaultAgentConfig().getApplicationLoggingConfig().isCaptureErrorsEnabled();
+    }
+
+    @Override
     public Map<String, String> getLogLinkingMetadata() {
         try {
             RPMServiceManager rpmServiceManager = ServiceFactory.getRPMServiceManager();

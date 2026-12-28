@@ -214,4 +214,35 @@ public class ApplicationLoggingForwardingConfigTest {
         }
     }
 
+    @Test
+    public void captureErrors_defaultsToFalse() {
+        ApplicationLoggingForwardingConfig config = new ApplicationLoggingForwardingConfig(localProps,
+                ApplicationLoggingConfigImpl.SYSTEM_PROPERTY_ROOT, false, false);
+        assertFalse(config.isCaptureErrorsEnabled());
+    }
+
+    @Test
+    public void captureErrors_enabledWhenConfiguredAndForwardingEnabled() {
+        localProps.put(ApplicationLoggingForwardingConfig.CAPTURE_ERRORS, true);
+        ApplicationLoggingForwardingConfig config = new ApplicationLoggingForwardingConfig(localProps,
+                ApplicationLoggingConfigImpl.SYSTEM_PROPERTY_ROOT, false, false);
+        assertTrue(config.isCaptureErrorsEnabled());
+    }
+
+    @Test
+    public void captureErrors_disabledWhenForwardingDisabled() {
+        localProps.put(ApplicationLoggingForwardingConfig.CAPTURE_ERRORS, true);
+        localProps.put(ApplicationLoggingForwardingConfig.ENABLED, false);
+        ApplicationLoggingForwardingConfig config = new ApplicationLoggingForwardingConfig(localProps,
+                ApplicationLoggingConfigImpl.SYSTEM_PROPERTY_ROOT, false, false);
+        assertFalse(config.isCaptureErrorsEnabled());
+    }
+
+    @Test
+    public void captureErrors_disabledInHighSecurity() {
+        localProps.put(ApplicationLoggingForwardingConfig.CAPTURE_ERRORS, true);
+        ApplicationLoggingForwardingConfig config = new ApplicationLoggingForwardingConfig(localProps,
+                ApplicationLoggingConfigImpl.SYSTEM_PROPERTY_ROOT, true, false);
+        assertFalse(config.isCaptureErrorsEnabled());
+    }
 }

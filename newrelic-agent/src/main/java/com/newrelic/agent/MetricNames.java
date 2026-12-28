@@ -231,6 +231,8 @@ public class MetricNames {
     public static final String SUPPORTABILITY_LOGGING_FORWARDING_JAVA_ENABLED = "Supportability/Logging/Forwarding/Java/enabled";
     public static final String SUPPORTABILITY_LOGGING_FORWARDING_JAVA_DISABLED = "Supportability/Logging/Forwarding/Java/disabled";
     public static final String SUPPORTABILITY_LOGGING_FORWARDING_DENYLIST = "Supportability/Logging/Forwarding/Denylist";
+    public static final String SUPPORTABILITY_LOGGING_CAPTURE_ERRORS_JAVA_ENABLED = "Supportability/Logging/CaptureErrors/Java/enabled";
+    public static final String SUPPORTABILITY_LOGGING_CAPTURE_ERRORS_JAVA_DISABLED = "Supportability/Logging/CaptureErrors/Java/disabled";
     public static final String SUPPORTABILITY_LOGGING_LABELS_JAVA_ENABLED = "Supportability/Logging/Labels/Java/enabled";
     public static final String SUPPORTABILITY_LOGGING_LABELS_JAVA_DISABLED = "Supportability/Logging/Labels/Java/disabled";
     public static final String SUPPORTABILITY_LOGGING_LOCAL_DECORATING_JAVA_ENABLED = "Supportability/Logging/LocalDecorating/Java/enabled";

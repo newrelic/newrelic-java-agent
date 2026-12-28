@@ -136,11 +136,13 @@ public class LogSenderServiceImpl extends AbstractService implements LogSenderSe
             boolean metricsEnabled = appLoggingConfig.isMetricsEnabled();
             boolean localDecoratingEnabled = appLoggingConfig.isLocalDecoratingEnabled();
             boolean hasDenylist = logLevelDenylist != null && !logLevelDenylist.isEmpty();
-            recordApplicationLoggingSupportabilityMetrics(forwardingEnabled, metricsEnabled, localDecoratingEnabled, logLabelsEnabled, hasDenylist);
+            recordApplicationLoggingSupportabilityMetrics(forwardingEnabled, metricsEnabled, localDecoratingEnabled, logLabelsEnabled, hasDenylist,
+                    appLoggingConfig.isCaptureErrorsEnabled());
         }
     };
 
-    public void recordApplicationLoggingSupportabilityMetrics(boolean forwardingEnabled, boolean metricsEnabled, boolean localDecoratingEnabled, boolean logLabelsEnabled, boolean hasDenylist) {
+    public void recordApplicationLoggingSupportabilityMetrics(boolean forwardingEnabled, boolean metricsEnabled, boolean localDecoratingEnabled, boolean logLabelsEnabled, boolean hasDenylist,
+            boolean captureErrorsEnabled) {
         StatsService statsService = ServiceFactory.getServiceManager().getStatsService();
 
         if (forwardingEnabled) {
@@ -151,6 +153,12 @@ public class LogSenderServiceImpl extends AbstractService implements LogSenderSe
 
         if (forwardingEnabled && hasDenylist) {
             statsService.getMetricAggregator().incrementCounter(MetricNames.SUPPORTABILITY_LOGGING_FORWARDING_DENYLIST);
+        }
+
+        if (captureErrorsEnabled) {
+            statsService.getMetricAggregator().incrementCounter(MetricNames.SUPPORTABILITY_LOGGING_CAPTURE_ERRORS_JAVA_ENABLED);
+        } else {
+            statsService.getMetricAggregator().incrementCounter(MetricNames.SUPPORTABILITY_LOGGING_CAPTURE_ERRORS_JAVA_DISABLED);
         }
 
         if (metricsEnabled) {

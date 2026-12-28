@@ -57,7 +57,6 @@ public class AppLoggingUtils {
     private static final boolean APP_LOGGING_FORWARDING_CONTEXT_DATA_DEFAULT_ENABLED = false;
     private static final boolean APP_LOGGING_REPORT_EMPTY_LOG_MESSAGES_DEFAULT = true;
     private static final boolean APP_LOGGING_PREFIX_CONTEXT_ATTRS_DEFAULT = true;
-    private static final boolean APP_LOGGING_FORWARDING_CAPTURE_ERRORS_DEFAULT = false;
 
     /**
      * Gets a String representing the agent linking metadata in blob format:
@@ -220,8 +219,7 @@ public class AppLoggingUtils {
      * @return true if enabled, else false
      */
     public static boolean isApplicationLoggingCaptureErrorsEnabled() {
-        return NewRelic.getAgent().getConfig().getValue("application_logging.forwarding.capture_errors",
-                APP_LOGGING_FORWARDING_CAPTURE_ERRORS_DEFAULT);
+        return AgentBridge.getAgent().isLogErrorCaptureEnabled();
     }
 
     /**

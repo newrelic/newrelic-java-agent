@@ -110,6 +110,13 @@ public interface ApplicationLoggingConfig {
     Set<String> getLogLevelDenylist();
 
     /**
+     * Check if ERROR-level logs should also be reported as errors. Requires log forwarding to be enabled.
+     *
+     * @return true if enabled, else false
+     */
+    boolean isCaptureErrorsEnabled();
+
+    /**
      * Get a list of custom logging attributes configured by the customer.
      *
      * @return A map of custom logging attributes, keyed by attribute name.
