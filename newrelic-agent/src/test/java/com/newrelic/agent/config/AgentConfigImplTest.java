@@ -895,40 +895,8 @@ public class AgentConfigImplTest {
                 config.getTransactionTracerConfig().isEnabled());
     }
 
-    @Test
-    public void getCrossProcessConfig() {
-        Map<String, Object> localMap = new HashMap<>();
-        Map<String, Object> catMap = new HashMap<>();
-        catMap.put(CrossProcessConfigImpl.ENABLED, !CrossProcessConfigImpl.DEFAULT_ENABLED);
-        localMap.put(AgentConfigImpl.CROSS_APPLICATION_TRACER, catMap);
-        AgentConfig config = AgentConfigImpl.createAgentConfig(localMap);
 
-        assertEquals(!CrossProcessConfigImpl.DEFAULT_ENABLED,
-                config.getCrossProcessConfig().isCrossApplicationTracing());
-    }
 
-    @Test
-    public void getCrossProcessConfigDeprecated() {
-        Map<String, Object> localMap = new HashMap<>();
-        localMap.put(CrossProcessConfigImpl.CROSS_APPLICATION_TRACING, !CrossProcessConfigImpl.DEFAULT_ENABLED);
-        AgentConfig config = AgentConfigImpl.createAgentConfig(localMap);
-
-        assertEquals(!CrossProcessConfigImpl.DEFAULT_ENABLED,
-                config.getCrossProcessConfig().isCrossApplicationTracing());
-    }
-
-    @Test
-    public void getCrossProcessConfigBothDeprecatedAndNot() {
-        Map<String, Object> localMap = new HashMap<>();
-        localMap.put(CrossProcessConfigImpl.CROSS_APPLICATION_TRACING, CrossProcessConfigImpl.DEFAULT_ENABLED);
-        Map<String, Object> catMap = new HashMap<>();
-        catMap.put(CrossProcessConfigImpl.ENABLED, !CrossProcessConfigImpl.DEFAULT_ENABLED);
-        localMap.put(AgentConfigImpl.CROSS_APPLICATION_TRACER, catMap);
-        AgentConfig config = AgentConfigImpl.createAgentConfig(localMap);
-
-        assertEquals(!CrossProcessConfigImpl.DEFAULT_ENABLED,
-                config.getCrossProcessConfig().isCrossApplicationTracing());
-    }
 
     @Test
     public void getTransactionTracerConfigSystemProperty() {

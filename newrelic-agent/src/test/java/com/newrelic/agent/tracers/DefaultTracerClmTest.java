@@ -79,7 +79,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static com.newrelic.agent.AgentHelper.getFullPath;
 import static com.newrelic.agent.attributes.AttributeNames.CLM_FUNCTION;
 import static com.newrelic.agent.attributes.AttributeNames.CLM_NAMESPACE;
-import static com.newrelic.agent.attributes.AttributeNames.TRANSACTION_TRACE_ID_PARAMETER_NAME;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
@@ -316,16 +315,11 @@ public class DefaultTracerClmTest {
                     .procedure(procedure)
                     .inboundHeaders(new Inbound("Foo"))
                     .build());
-            assertCat(tracer, false);
             assertExternal(stats, externalCount, host, library, procedure);
             assertClmAbsent(tracer);
             tracer.finish(0, null);
             externalCount++;
-            assertCat(tracer, false); // DT is enabled, there should not be any CAT
-            // ExternalTransaction/localhost/12345/Foo
             assertExternal(stats, externalCount, host, library, procedure);
-            assertEquals(0, stats.getScopedStats().getOrCreateResponseTimeStats("ExternalTransaction/" + host
-                    + "/12345/Foo").getCallCount());
             assertClm(tracer, "javax.servlet.ServletRequestListener", "requestInitialized");
         }
 
@@ -346,16 +340,11 @@ public class DefaultTracerClmTest {
                     .inboundHeaders(new Inbound("Foo"))
                     .build());
             tracer.readInboundResponseHeaders(new Inbound("Bar")); // headers trump the previous call
-            assertCat(tracer, false);
             assertExternal(stats, externalCount, host, library, procedure);
             assertClmAbsent(tracer);
             tracer.finish(0, null);
             externalCount++;
-            assertCat(tracer, false); // DT is enabled, there should not be any CAT
-            // ExternalTransaction/localhost/12345/Foo
             assertExternal(stats, externalCount, host, library, procedure);
-            assertEquals(0, stats.getScopedStats().getOrCreateResponseTimeStats("ExternalTransaction/" + host
-                    + "/12345/Bar").getCallCount());
             assertClm(tracer, "javax.servlet.ServletRequestListener", "requestInitialized");
         }
 
@@ -370,16 +359,11 @@ public class DefaultTracerClmTest {
                     .procedure(procedure)
                     .build());
             tracer.readInboundResponseHeaders(new Inbound("Baz")); // headers trump the previous call
-            assertCat(tracer, false);
             assertExternal(stats, externalCount, host, library, procedure);
             assertClmAbsent(tracer);
             tracer.finish(0, null);
             externalCount++;
-            assertCat(tracer, false); // DT is enabled, there should not be any CAT
-            // ExternalTransaction/localhost/12345/Foo
             assertExternal(stats, externalCount, host, library, procedure);
-            assertEquals(0, stats.getScopedStats().getOrCreateResponseTimeStats("ExternalTransaction/" + host
-                    + "/12345/Baz").getCallCount());
             assertClm(tracer, "javax.servlet.ServletRequestListener", "requestInitialized");
         }
 
@@ -1090,14 +1074,6 @@ public class DefaultTracerClmTest {
         // scoped
         assertEquals(count, stats.getScopedStats().getOrCreateResponseTimeStats("Datastore/statement/" + vendor + "/"
                 + collection + "/" + operation).getCallCount());
-    }
-
-    private static void assertCat(DefaultTracer tracer, boolean catExpected) {
-        if (catExpected) {
-            Assert.assertNotNull(tracer.getAgentAttribute(TRANSACTION_TRACE_ID_PARAMETER_NAME));
-        } else {
-            assertNull(tracer.getAgentAttribute(TRANSACTION_TRACE_ID_PARAMETER_NAME));
-        }
     }
 
     private static void assertExternal(TransactionStats stats, int count, String host, String library,

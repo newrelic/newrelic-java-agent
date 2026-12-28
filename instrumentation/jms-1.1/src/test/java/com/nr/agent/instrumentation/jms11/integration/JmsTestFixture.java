@@ -213,9 +213,6 @@ public class JmsTestFixture implements JmsProviderTest {
 
         Collection<TransactionEvent> transactionEvents = introspector.getTransactionEvents(requesterFullTxName);
         assertEquals(1, transactionEvents.size());
-        TransactionEvent transactionEvent = transactionEvents.iterator().next();
-        // Do not assert on external call count - it is inconsistently implemented and will change in the future
-        assertTrue(transactionEvent.getExternalDurationInSec() > 0);
 
         transactionEvents = introspector.getTransactionEvents(responderFullTxName);
         assertEquals(1, transactionEvents.size());

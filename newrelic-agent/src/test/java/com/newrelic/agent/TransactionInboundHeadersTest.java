@@ -40,7 +40,6 @@ public class TransactionInboundHeadersTest {
         InboundHeaderState inboundHeaderState = tx.getInboundHeaderState();
 
         Assert.assertTrue(inboundHeaderState != null);
-        Assert.assertNull(inboundHeaderState.getClientCrossProcessId());
         Assert.assertNull(inboundHeaderState.getUnparsedSyntheticsHeader());
 
         // Unknown content length should be -1.
@@ -55,23 +54,9 @@ public class TransactionInboundHeadersTest {
 
         InboundHeaderState inboundHeaderState = tx.getInboundHeaderState();
         Assert.assertTrue(inboundHeaderState != null);
-        Assert.assertNull(inboundHeaderState.getClientCrossProcessId());
         Assert.assertNull(inboundHeaderState.getUnparsedSyntheticsHeader());
-        Assert.assertNull(inboundHeaderState.getReferrerGuid());
     }
 
-    @Test
-    public void testEmptyCatApiProvidedHeaders() {
-        Transaction tx = Transaction.getTransaction();
-        InboundHeaders headers = createEmptyMessageInboundHeaders();
-        tx.provideRawHeaders(headers);
-
-        InboundHeaderState inboundHeaderState = tx.getInboundHeaderState();
-        Assert.assertTrue(inboundHeaderState != null);
-        Assert.assertNull(inboundHeaderState.getClientCrossProcessId());
-        Assert.assertNull(inboundHeaderState.getUnparsedSyntheticsHeader());
-        Assert.assertNull(inboundHeaderState.getReferrerGuid());
-    }
 
     @Test
     public void testNullDispatcher() {
@@ -82,9 +67,7 @@ public class TransactionInboundHeadersTest {
 
         InboundHeaderState inboundHeaderState = tx.getInboundHeaderState();
         Assert.assertTrue(inboundHeaderState != null);
-        Assert.assertNull(inboundHeaderState.getClientCrossProcessId());
         Assert.assertNull(inboundHeaderState.getUnparsedSyntheticsHeader());
-        Assert.assertNull(inboundHeaderState.getReferrerGuid());
     }
 
     @Test
@@ -96,9 +79,7 @@ public class TransactionInboundHeadersTest {
 
         InboundHeaderState inboundHeaderState = tx.getInboundHeaderState();
         Assert.assertTrue(inboundHeaderState != null);
-        Assert.assertNull(inboundHeaderState.getClientCrossProcessId());
         Assert.assertNull(inboundHeaderState.getUnparsedSyntheticsHeader());
-        Assert.assertNull(inboundHeaderState.getReferrerGuid());
 
         InboundHeaders requestHeaders = Transaction.getRequestHeaders(tx);
         Assert.assertNull(requestHeaders);

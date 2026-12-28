@@ -16,10 +16,8 @@ import org.junit.Assert;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 
 public class AgentConfigFactoryTest {
@@ -194,29 +192,6 @@ public class AgentConfigFactoryTest {
         Assert.assertEquals(SqlObfuscator.OBFUSCATED_SETTING, config.getTransactionTracerConfig().getRecordSql());
     }
 
-    @Test
-    public void crossProcess() throws Exception {
-        Map<String, Object> localSettings = createMap();
-        Map<String, Object> catSettings = createMap();
-        Map<String, Object> serverData = createMap();
-
-        // cat must be enabled for the other properties to be returned
-        catSettings.put(CrossProcessConfigImpl.ENABLED, true);
-        localSettings.put(AgentConfigImpl.CROSS_APPLICATION_TRACER, catSettings);
-
-        List<String> trustedIds = new ArrayList<>();
-        trustedIds.add("12345");
-        serverData.put(CrossProcessConfigImpl.CROSS_APPLICATION_TRACING, false); // deprecated setting is ignored when coming from the server
-        serverData.put(CrossProcessConfigImpl.CROSS_PROCESS_ID, "1234#5678");
-        serverData.put(CrossProcessConfigImpl.TRUSTED_ACCOUNT_IDS, trustedIds);
-        serverData.put(CrossProcessConfigImpl.ENCODING_KEY, "test");
-
-        AgentConfig agentConfig = AgentConfigFactory.createAgentConfig(localSettings, serverData, null);
-        Assert.assertTrue(agentConfig.getCrossProcessConfig().isCrossApplicationTracing());
-        Assert.assertEquals("1234#5678", agentConfig.getCrossProcessConfig().getCrossProcessId());
-        Assert.assertEquals("test", agentConfig.getCrossProcessConfig().getEncodingKey());
-        Assert.assertTrue(agentConfig.getCrossProcessConfig().isTrustedAccountId("12345"));
-    }
 
     @Test
     public void testAddSimpleMappedProperty() throws Exception {
