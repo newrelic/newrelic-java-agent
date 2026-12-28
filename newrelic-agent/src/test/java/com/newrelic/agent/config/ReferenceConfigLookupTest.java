@@ -15,6 +15,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 public class ReferenceConfigLookupTest {
 
@@ -47,5 +48,12 @@ public class ReferenceConfigLookupTest {
     public void unknownKeyReturnsNull() {
         Map<String, String> map = ReferenceConfigLookup.getEnvVarKeyToConfigKeyMap();
         assertNull(map.get("totally_bogus_nonexistent_key"));
+    }
+
+    @Test
+    public void tlsInstrumentationToggleIsAKnownKey() {
+        assertEquals("class_transformer.tls_instrumentation.enabled",
+                ReferenceConfigLookup.getEnvVarKeyToConfigKeyMap().get("class_transformer_tls_instrumentation_enabled"));
+        assertTrue(ReferenceConfigLookup.getKnownConfigKeys().contains("class_transformer.tls_instrumentation.enabled"));
     }
 }

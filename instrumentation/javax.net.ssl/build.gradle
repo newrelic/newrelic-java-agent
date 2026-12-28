@@ -1,0 +1,21 @@
+dependencies {
+    implementation(project(":agent-bridge"))
+}
+
+jar {
+    manifest {
+        attributes 'Implementation-Title': 'com.newrelic.instrumentation.javax.net.ssl',
+                'Implementation-Title-Alias': 'tls_instrumentation',
+                'Enabled': 'false'
+    }
+}
+
+verifyInstrumentation {
+    verifyClasspath = false // We don't want to verify classpath since these are JDK classes
+}
+
+site {
+    title 'TLS Connections'
+    type 'Other'
+    versionOverride '[8,)'
+}
