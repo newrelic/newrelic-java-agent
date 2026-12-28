@@ -1,0 +1,282 @@
+[
+  {
+    "testname": "awsvpc: ecs metadata id replaces pause container cgroup id as docker id",
+    "config": {
+      "utilization.detect_docker": true,
+      "utilization.detect_aws": true
+    },
+    "input_cgroup_docker_id": "34e406d3c206e1469c51a98c8fbe9cf487dad404898902abfba28d3514b48709",
+    "env_vars": {
+      "ECS_CONTAINER_METADATA_URI_V4": "http://169.254.170.2/v4/task-metadata"
+    },
+    "uri": {
+      "http://169.254.170.2/v4/task-metadata": {
+        "response": {
+          "DockerId": "47c6f6bfab5fa88961154e82121c2ce8a5efb5a76e28cde00feff3355164bb99"
+        },
+        "timeout": false
+      }
+    },
+    "expected_vendors_hash": {
+      "docker": {
+        "id": "47c6f6bfab5fa88961154e82121c2ce8a5efb5a76e28cde00feff3355164bb99"
+      },
+      "ecs": {
+        "ecsDockerId": "47c6f6bfab5fa88961154e82121c2ce8a5efb5a76e28cde00feff3355164bb99"
+      }
+    }
+  },
+  {
+    "testname": "bridge/host mode: cgroup id equals ecs metadata id",
+    "config": {
+      "utilization.detect_docker": true,
+      "utilization.detect_aws": true
+    },
+    "input_cgroup_docker_id": "47c6f6bfab5fa88961154e82121c2ce8a5efb5a76e28cde00feff3355164bb99",
+    "env_vars": {
+      "ECS_CONTAINER_METADATA_URI_V4": "http://169.254.170.2/v4/task-metadata"
+    },
+    "uri": {
+      "http://169.254.170.2/v4/task-metadata": {
+        "response": {
+          "DockerId": "47c6f6bfab5fa88961154e82121c2ce8a5efb5a76e28cde00feff3355164bb99"
+        },
+        "timeout": false
+      }
+    },
+    "expected_vendors_hash": {
+      "docker": {
+        "id": "47c6f6bfab5fa88961154e82121c2ce8a5efb5a76e28cde00feff3355164bb99"
+      },
+      "ecs": {
+        "ecsDockerId": "47c6f6bfab5fa88961154e82121c2ce8a5efb5a76e28cde00feff3355164bb99"
+      }
+    }
+  },
+  {
+    "testname": "fargate: non-64-hex ecs id does not replace cgroup id",
+    "config": {
+      "utilization.detect_docker": true,
+      "utilization.detect_aws": true
+    },
+    "input_cgroup_docker_id": "34e406d3c206e1469c51a98c8fbe9cf487dad404898902abfba28d3514b48709",
+    "env_vars": {
+      "ECS_CONTAINER_METADATA_URI_V4": "http://169.254.170.2/v4/task-metadata"
+    },
+    "uri": {
+      "http://169.254.170.2/v4/task-metadata": {
+        "response": {
+          "DockerId": "1e1698469422439ea356071e581e8545-2769485393"
+        },
+        "timeout": false
+      }
+    },
+    "expected_vendors_hash": {
+      "docker": {
+        "id": "34e406d3c206e1469c51a98c8fbe9cf487dad404898902abfba28d3514b48709"
+      },
+      "ecs": {
+        "ecsDockerId": "1e1698469422439ea356071e581e8545-2769485393"
+      }
+    }
+  },
+  {
+    "testname": "fargate: non-64-hex ecs id and no cgroup id, no docker id",
+    "config": {
+      "utilization.detect_docker": true,
+      "utilization.detect_aws": true
+    },
+    "input_cgroup_docker_id": null,
+    "env_vars": {
+      "ECS_CONTAINER_METADATA_URI_V4": "http://169.254.170.2/v4/task-metadata"
+    },
+    "uri": {
+      "http://169.254.170.2/v4/task-metadata": {
+        "response": {
+          "DockerId": "1e1698469422439ea356071e581e8545-2769485393"
+        },
+        "timeout": false
+      }
+    },
+    "expected_vendors_hash": {
+      "ecs": {
+        "ecsDockerId": "1e1698469422439ea356071e581e8545-2769485393"
+      }
+    }
+  },
+  {
+    "testname": "ecs metadata id missing keeps cgroup id",
+    "config": {
+      "utilization.detect_docker": true,
+      "utilization.detect_aws": true
+    },
+    "input_cgroup_docker_id": "34e406d3c206e1469c51a98c8fbe9cf487dad404898902abfba28d3514b48709",
+    "env_vars": {
+      "ECS_CONTAINER_METADATA_URI_V4": "http://169.254.170.2/v4/task-metadata"
+    },
+    "uri": {
+      "http://169.254.170.2/v4/task-metadata": {
+        "response": {},
+        "timeout": false
+      }
+    },
+    "expected_vendors_hash": {
+      "docker": {
+        "id": "34e406d3c206e1469c51a98c8fbe9cf487dad404898902abfba28d3514b48709"
+      }
+    }
+  },
+  {
+    "testname": "cgroup id missing, no docker id even with ecs id",
+    "config": {
+      "utilization.detect_docker": true,
+      "utilization.detect_aws": true
+    },
+    "input_cgroup_docker_id": null,
+    "env_vars": {
+      "ECS_CONTAINER_METADATA_URI_V4": "http://169.254.170.2/v4/task-metadata"
+    },
+    "uri": {
+      "http://169.254.170.2/v4/task-metadata": {
+        "response": {
+          "DockerId": "47c6f6bfab5fa88961154e82121c2ce8a5efb5a76e28cde00feff3355164bb99"
+        },
+        "timeout": false
+      }
+    },
+    "expected_vendors_hash": {
+      "ecs": {
+        "ecsDockerId": "47c6f6bfab5fa88961154e82121c2ce8a5efb5a76e28cde00feff3355164bb99"
+      }
+    }
+  },
+  {
+    "testname": "detect_docker false, no docker id even with ecs id",
+    "config": {
+      "utilization.detect_docker": false,
+      "utilization.detect_aws": true
+    },
+    "input_cgroup_docker_id": "34e406d3c206e1469c51a98c8fbe9cf487dad404898902abfba28d3514b48709",
+    "env_vars": {
+      "ECS_CONTAINER_METADATA_URI_V4": "http://169.254.170.2/v4/task-metadata"
+    },
+    "uri": {
+      "http://169.254.170.2/v4/task-metadata": {
+        "response": {
+          "DockerId": "47c6f6bfab5fa88961154e82121c2ce8a5efb5a76e28cde00feff3355164bb99"
+        },
+        "timeout": false
+      }
+    },
+    "expected_vendors_hash": {
+      "ecs": {
+        "ecsDockerId": "47c6f6bfab5fa88961154e82121c2ce8a5efb5a76e28cde00feff3355164bb99"
+      }
+    }
+  },
+  {
+    "testname": "detect_aws false skips ecs metadata, cgroup id kept",
+    "config": {
+      "utilization.detect_docker": true,
+      "utilization.detect_aws": false
+    },
+    "input_cgroup_docker_id": "34e406d3c206e1469c51a98c8fbe9cf487dad404898902abfba28d3514b48709",
+    "env_vars": {
+      "ECS_CONTAINER_METADATA_URI_V4": "http://169.254.170.2/v4/task-metadata"
+    },
+    "uri": {
+      "http://169.254.170.2/v4/task-metadata": {
+        "response": {
+          "DockerId": "47c6f6bfab5fa88961154e82121c2ce8a5efb5a76e28cde00feff3355164bb99"
+        },
+        "timeout": false
+      }
+    },
+    "expected_vendors_hash": {
+      "docker": {
+        "id": "34e406d3c206e1469c51a98c8fbe9cf487dad404898902abfba28d3514b48709"
+      }
+    }
+  },
+  {
+    "testname": "ecs id uppercase hex keeps cgroup id",
+    "config": {
+      "utilization.detect_docker": true,
+      "utilization.detect_aws": true
+    },
+    "input_cgroup_docker_id": "34e406d3c206e1469c51a98c8fbe9cf487dad404898902abfba28d3514b48709",
+    "env_vars": {
+      "ECS_CONTAINER_METADATA_URI_V4": "http://169.254.170.2/v4/task-metadata"
+    },
+    "uri": {
+      "http://169.254.170.2/v4/task-metadata": {
+        "response": {
+          "DockerId": "47C6F6BFAB5FA88961154E82121C2CE8A5EFB5A76E28CDE00FEFF3355164BB99"
+        },
+        "timeout": false
+      }
+    },
+    "expected_vendors_hash": {
+      "docker": {
+        "id": "34e406d3c206e1469c51a98c8fbe9cf487dad404898902abfba28d3514b48709"
+      },
+      "ecs": {
+        "ecsDockerId": "47C6F6BFAB5FA88961154E82121C2CE8A5EFB5A76E28CDE00FEFF3355164BB99"
+      }
+    }
+  },
+  {
+    "testname": "ecs id 63 characters keeps cgroup id",
+    "config": {
+      "utilization.detect_docker": true,
+      "utilization.detect_aws": true
+    },
+    "input_cgroup_docker_id": "34e406d3c206e1469c51a98c8fbe9cf487dad404898902abfba28d3514b48709",
+    "env_vars": {
+      "ECS_CONTAINER_METADATA_URI_V4": "http://169.254.170.2/v4/task-metadata"
+    },
+    "uri": {
+      "http://169.254.170.2/v4/task-metadata": {
+        "response": {
+          "DockerId": "7c6f6bfab5fa88961154e82121c2ce8a5efb5a76e28cde00feff3355164bb99"
+        },
+        "timeout": false
+      }
+    },
+    "expected_vendors_hash": {
+      "docker": {
+        "id": "34e406d3c206e1469c51a98c8fbe9cf487dad404898902abfba28d3514b48709"
+      },
+      "ecs": {
+        "ecsDockerId": "7c6f6bfab5fa88961154e82121c2ce8a5efb5a76e28cde00feff3355164bb99"
+      }
+    }
+  },
+  {
+    "testname": "ecs id 65 characters keeps cgroup id",
+    "config": {
+      "utilization.detect_docker": true,
+      "utilization.detect_aws": true
+    },
+    "input_cgroup_docker_id": "34e406d3c206e1469c51a98c8fbe9cf487dad404898902abfba28d3514b48709",
+    "env_vars": {
+      "ECS_CONTAINER_METADATA_URI_V4": "http://169.254.170.2/v4/task-metadata"
+    },
+    "uri": {
+      "http://169.254.170.2/v4/task-metadata": {
+        "response": {
+          "DockerId": "47c6f6bfab5fa88961154e82121c2ce8a5efb5a76e28cde00feff3355164bb990"
+        },
+        "timeout": false
+      }
+    },
+    "expected_vendors_hash": {
+      "docker": {
+        "id": "34e406d3c206e1469c51a98c8fbe9cf487dad404898902abfba28d3514b48709"
+      },
+      "ecs": {
+        "ecsDockerId": "47c6f6bfab5fa88961154e82121c2ce8a5efb5a76e28cde00feff3355164bb990"
+      }
+    }
+  }
+]
