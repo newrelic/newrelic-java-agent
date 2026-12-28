@@ -1,0 +1,40 @@
+plugins {
+    id "org.jetbrains.kotlin.jvm"
+}
+
+dependencies {
+    implementation(project(":agent-bridge"))
+    implementation("org.springframework.batch:spring-batch-core:6.0.0")
+    implementation("org.springframework.batch:spring-batch-infrastructure:6.0.0")
+    testImplementation("org.jetbrains.kotlin:kotlin-stdlib:1.8.21")
+}
+
+jar {
+    manifest { attributes 'Implementation-Title': 'com.newrelic.instrumentation.spring-batch-6.0.0',
+            'Implementation-Title-Alias': 'spring_batch' }
+}
+
+verifyInstrumentation {
+    passesOnly 'org.springframework.batch:spring-batch-core:[6.0.0,)'
+
+    excludeRegex 'org.springframework.batch:spring-batch-core:.*(RC|SEC|M)[0-9]*$'
+    exclude 'org.springframework.batch:spring-batch-core:[1.0.0.FINAL,6.0.0)'
+}
+
+site {
+    title 'Spring Batch'
+    type 'Framework'
+}
+
+java {
+    toolchain {
+        languageVersion.set(JavaLanguageVersion.of(17))
+    }
+}
+
+test {
+    // Spring Batch 6 requires Java 17+ regardless of the -PtestN gradle property that is set.
+    onlyIf {
+        !project.hasProperty('test8') && !project.hasProperty('test11')
+    }
+}
