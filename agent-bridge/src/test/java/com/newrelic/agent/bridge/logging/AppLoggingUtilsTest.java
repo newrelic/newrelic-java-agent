@@ -19,6 +19,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.Consumer;
 
 public class AppLoggingUtilsTest {
 
@@ -225,6 +226,107 @@ public class AppLoggingUtilsTest {
             mockNewRelic.when(NewRelic::getAgent).thenReturn(mockAgent);
 
             Assert.assertFalse(AppLoggingUtils.isAppLoggingContextDataEnabled());
+        }
+    }
+
+    private static final String DENYLIST_KEY = "application_logging.forwarding.log_level_denylist";
+
+    /**
+     * Calls reportLoggedErrorIfEnabled with the given settings and returns the mocked NewRelic API for verification
+     * via the supplied verifier.
+     */
+    private void reportLoggedError(boolean captureErrors, String denylist, String level, String message, Throwable throwable,
+            Consumer<MockedStatic<NewRelic>> verifier) {
+        com.newrelic.agent.bridge.Agent mockBridgeAgent = Mockito.mock(com.newrelic.agent.bridge.Agent.class);
+        Mockito.when(mockBridgeAgent.isLogErrorCaptureEnabled()).thenReturn(captureErrors);
+        Agent mockAgent = Mockito.mock(Agent.class, Mockito.RETURNS_DEEP_STUBS);
+        Mockito.when(mockAgent.getConfig().getValue(DENYLIST_KEY, "")).thenReturn(denylist);
+
+        com.newrelic.agent.bridge.Agent originalAgent = AgentBridge.agent;
+        AgentBridge.agent = mockBridgeAgent;
+        try (MockedStatic<NewRelic> mockNewRelic = Mockito.mockStatic(NewRelic.class)) {
+            mockNewRelic.when(NewRelic::getAgent).thenReturn(mockAgent);
+            AppLoggingUtils.reportLoggedErrorIfEnabled(level, message, throwable);
+            verifier.accept(mockNewRelic);
+        } finally {
+            AgentBridge.agent = originalAgent;
+        }
+    }
+
+    private static void verifyNoErrorReported(MockedStatic<NewRelic> mockNewRelic) {
+        mockNewRelic.verify(() -> NewRelic.noticeError(Mockito.any(Throwable.class)), Mockito.never());
+        mockNewRelic.verify(() -> NewRelic.noticeError(Mockito.anyString()), Mockito.never());
+    }
+
+    @Test
+    public void reportLoggedErrorIfEnabled_withThrowableAndMessage_reportsOnlyThrowable() {
+        Throwable throwable = new RuntimeException("boom");
+        reportLoggedError(true, "", "ERROR", "message", throwable, mockNewRelic -> {
+            mockNewRelic.verify(() -> NewRelic.noticeError(throwable));
+            mockNewRelic.verify(() -> NewRelic.noticeError(Mockito.anyString()), Mockito.never());
+        });
+    }
+
+    @Test
+    public void reportLoggedErrorIfEnabled_withMessageOnly_reportsMessage() {
+        reportLoggedError(true, "", "ERROR", "something failed", null,
+                mockNewRelic -> mockNewRelic.verify(() -> NewRelic.noticeError("something failed")));
+    }
+
+    @Test
+    public void reportLoggedErrorIfEnabled_errorLevels_areReported() {
+        for (String level : new String[] { "ERROR", "FATAL", "CRITICAL", "SEVERE", "error", "ERROR2", "FATAL4", " Error " }) {
+            reportLoggedError(true, "", level, "message", null,
+                    mockNewRelic -> mockNewRelic.verify(() -> NewRelic.noticeError("message")));
+        }
+    }
+
+    @Test
+    public void reportLoggedErrorIfEnabled_nonErrorLevels_areNotReported() {
+        for (String level : new String[] { "WARN", "WARNING", "INFO", "DEBUG", "TRACE", "FINE", "UNKNOWN", "" }) {
+            reportLoggedError(true, "", level, "message", new RuntimeException(), AppLoggingUtilsTest::verifyNoErrorReported);
+        }
+    }
+
+    @Test
+    public void reportLoggedErrorIfEnabled_captureErrorsDisabled_doesNotReport() {
+        reportLoggedError(false, "", "ERROR", "message", new RuntimeException(), AppLoggingUtilsTest::verifyNoErrorReported);
+    }
+
+    @Test
+    public void reportLoggedErrorIfEnabled_levelInDenylist_doesNotReport() {
+        reportLoggedError(true, "info, error", "ERROR", "message", new RuntimeException(), AppLoggingUtilsTest::verifyNoErrorReported);
+        reportLoggedError(true, "FATAL", "fatal", "message", null, AppLoggingUtilsTest::verifyNoErrorReported);
+    }
+
+    @Test
+    public void reportLoggedErrorIfEnabled_levelNotInDenylist_reports() {
+        reportLoggedError(true, "info, debug", "ERROR", "message", null,
+                mockNewRelic -> mockNewRelic.verify(() -> NewRelic.noticeError("message")));
+    }
+
+    @Test
+    public void reportLoggedErrorIfEnabled_nullLevel_doesNotReport() {
+        reportLoggedError(true, "", null, "message", new RuntimeException(), AppLoggingUtilsTest::verifyNoErrorReported);
+    }
+
+    @Test
+    public void reportLoggedErrorIfEnabled_noThrowableAndNoMessage_doesNotReport() {
+        reportLoggedError(true, "", "ERROR", null, null, AppLoggingUtilsTest::verifyNoErrorReported);
+        reportLoggedError(true, "", "ERROR", "", null, AppLoggingUtilsTest::verifyNoErrorReported);
+    }
+
+    @Test
+    public void isApplicationLoggingCaptureErrorsEnabled_usesAgentBridgeValue() {
+        com.newrelic.agent.bridge.Agent mockBridgeAgent = Mockito.mock(com.newrelic.agent.bridge.Agent.class);
+        Mockito.when(mockBridgeAgent.isLogErrorCaptureEnabled()).thenReturn(true, false);
+        com.newrelic.agent.bridge.Agent originalAgent = AgentBridge.agent;
+        AgentBridge.agent = mockBridgeAgent;
+        try {
+            Assert.assertTrue(AppLoggingUtils.isApplicationLoggingCaptureErrorsEnabled());
+            Assert.assertFalse(AppLoggingUtils.isApplicationLoggingCaptureErrorsEnabled());
+        } finally {
+            AgentBridge.agent = originalAgent;
         }
     }
 

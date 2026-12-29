@@ -214,4 +214,63 @@ public class ApplicationLoggingForwardingConfigTest {
         }
     }
 
+    @Test
+    public void captureErrors_defaultsToFalse() {
+        ApplicationLoggingForwardingConfig config = new ApplicationLoggingForwardingConfig(localProps,
+                ApplicationLoggingConfigImpl.SYSTEM_PROPERTY_ROOT, false, false);
+        assertFalse(config.isCaptureErrorsEnabled());
+    }
+
+    @Test
+    public void captureErrors_enabledWhenConfiguredAndForwardingEnabled() {
+        localProps.put(ApplicationLoggingForwardingConfig.CAPTURE_ERRORS, true);
+        ApplicationLoggingForwardingConfig config = new ApplicationLoggingForwardingConfig(localProps,
+                ApplicationLoggingConfigImpl.SYSTEM_PROPERTY_ROOT, false, false);
+        assertTrue(config.isCaptureErrorsEnabled());
+    }
+
+    @Test
+    public void captureErrors_disabledWhenForwardingDisabled() {
+        localProps.put(ApplicationLoggingForwardingConfig.CAPTURE_ERRORS, true);
+        localProps.put(ApplicationLoggingForwardingConfig.ENABLED, false);
+        ApplicationLoggingForwardingConfig config = new ApplicationLoggingForwardingConfig(localProps,
+                ApplicationLoggingConfigImpl.SYSTEM_PROPERTY_ROOT, false, false);
+        assertFalse(config.isCaptureErrorsEnabled());
+    }
+
+    @Test
+    public void captureErrors_disabledInHighSecurity() {
+        localProps.put(ApplicationLoggingForwardingConfig.CAPTURE_ERRORS, true);
+        ApplicationLoggingForwardingConfig config = new ApplicationLoggingForwardingConfig(localProps,
+                ApplicationLoggingConfigImpl.SYSTEM_PROPERTY_ROOT, true, false);
+        assertFalse(config.isCaptureErrorsEnabled());
+    }
+
+    @Test
+    public void captureErrors_usesEnvVar() {
+        Map<String, String> envMap = new HashMap<>();
+        envMap.put("NEW_RELIC_APPLICATION_LOGGING_FORWARDING_CAPTURE_ERRORS", "true");
+        SystemPropertyFactory.setSystemPropertyProvider(new SystemPropertyProvider(
+                new SaveSystemPropertyProviderRule.TestSystemProps(),
+                new SaveSystemPropertyProviderRule.TestEnvironmentFacade(envMap)
+        ));
+
+        ApplicationLoggingForwardingConfig config = new ApplicationLoggingForwardingConfig(Collections.emptyMap(),
+                ApplicationLoggingConfigImpl.SYSTEM_PROPERTY_ROOT, false, false);
+        assertTrue(config.isCaptureErrorsEnabled());
+    }
+
+    @Test
+    public void captureErrors_usesSystemProperty() {
+        Properties properties = new Properties();
+        properties.put("newrelic.config.application_logging.forwarding.capture_errors", "true");
+        SystemPropertyFactory.setSystemPropertyProvider(new SystemPropertyProvider(
+                new SaveSystemPropertyProviderRule.TestSystemProps(properties),
+                new SaveSystemPropertyProviderRule.TestEnvironmentFacade()
+        ));
+
+        ApplicationLoggingForwardingConfig config = new ApplicationLoggingForwardingConfig(Collections.emptyMap(),
+                ApplicationLoggingConfigImpl.SYSTEM_PROPERTY_ROOT, false, false);
+        assertTrue(config.isCaptureErrorsEnabled());
+    }
 }

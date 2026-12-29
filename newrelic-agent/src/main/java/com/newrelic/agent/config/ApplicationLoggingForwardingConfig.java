@@ -24,15 +24,18 @@ public class ApplicationLoggingForwardingConfig extends BaseConfig {
     public static final String AUTO_APP_NAMING_ASSOC = "auto_app_naming_association";
     public static final String LOG_LEVEL_DENYLIST = "log_level_denylist";
     public static final String CUSTOM_ATTRIBUTES = "custom_attributes";
+    public static final String CAPTURE_ERRORS = "capture_errors";
 
     public static final boolean DEFAULT_ENABLED = true;
     public static final int DEFAULT_MAX_SAMPLES_STORED = 10000;
     public static final boolean DEFAULT_AUTO_APP_NAMING_ASSOC = false;
     public static final String DEFAULT_LOG_LEVEL_DENYLIST = "";
+    public static final boolean DEFAULT_CAPTURE_ERRORS = false;
 
     private final boolean enabled;
     private final int maxSamplesStored;
     private final boolean autoAppNamingAssociation;
+    private final boolean captureErrors;
 
     private final ApplicationLoggingContextDataConfig contextDataConfig;
     private final ApplicationLoggingLabelsConfig loggingLabelsConfig;
@@ -48,6 +51,7 @@ public class ApplicationLoggingForwardingConfig extends BaseConfig {
         loggingLabelsConfig = createLoggingLabelsConfig();
         autoAppNamingAssociation = initAutoAppNamingAssociationEnabledFlag(isAutoAppNamingEnabled);
         logLevelDenylist = createLogLevelDenylist();
+        captureErrors = enabled && getProperty(CAPTURE_ERRORS, DEFAULT_CAPTURE_ERRORS);
         customAttributes = createCustomAttributes(highSecurity);
     }
 
@@ -94,6 +98,10 @@ public class ApplicationLoggingForwardingConfig extends BaseConfig {
 
     public boolean getEnabled() {
         return enabled;
+    }
+
+    public boolean isCaptureErrorsEnabled() {
+        return captureErrors;
     }
 
     public int getMaxSamplesStored() {

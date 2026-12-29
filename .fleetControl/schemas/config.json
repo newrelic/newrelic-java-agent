@@ -972,6 +972,11 @@
                         "log_level_denylist": {
                             "type": "string",
                             "description": "A comma separated list of strings representing log levels that should not be forwarded. Log level names are case-insensitive but otherwise must be an exact match. Example values: \"info, debug\""
+                        },
+                        "capture_errors": {
+                            "type": "boolean",
+                            "default": false,
+                            "description": "When true, logs at ERROR, FATAL or CRITICAL level (that are not filtered out by log_level or log_level_denylist) are also reported as errors, as if the exception (or the message when there is no exception) was passed to the noticeError API. Only applies when log forwarding is enabled. The default is false."
                         }
                     },
                     "additionalProperties": true,

@@ -132,4 +132,15 @@ public interface Agent extends com.newrelic.api.agent.Agent {
      */
     Map<String, String> getLogLinkingMetadata();
 
+    /**
+     * Check if ERROR-level logs should be reported as errors. This is the effective value of
+     * application_logging.forwarding.capture_errors, which is only true when log forwarding is enabled
+     * (so never in high security mode).
+     *
+     * @return true if enabled, else false
+     */
+    default boolean isLogErrorCaptureEnabled() {
+        return false;
+    }
+
 }

@@ -152,6 +152,11 @@ public class ApplicationLoggingConfigImpl extends BaseConfig implements Applicat
     }
 
     @Override
+    public boolean isCaptureErrorsEnabled() {
+        return applicationLoggingForwardingConfig.isCaptureErrorsEnabled();
+    }
+
+    @Override
     public Map<String, Object> getCustomLogAttributes() {
         return applicationLoggingForwardingConfig.getCustomAttributes();
     }

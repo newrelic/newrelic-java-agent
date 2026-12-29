@@ -61,6 +61,15 @@ public class Log4j1Util {
         if (shouldCreateNewRelicLogEventFor(event, isAppLoggingContextDataEnabled)) {
             Map<LogAttributeKey, Object> logEventMap = LoggingEventMap.from(event, isAppLoggingContextDataEnabled);
             AgentBridge.getAgent().getLogSender().recordLogEvent(logEventMap);
+            reportErrorIfEnabled(event);
+        }
+    }
+
+    private static void reportErrorIfEnabled(LoggingEvent event) {
+        if (event.getLevel() != null) {
+            Throwable throwable = hasThrowable(event) ? event.getThrowableInformation().getThrowable() : null;
+            Object message = event.getMessage();
+            reportLoggedErrorIfEnabled(event.getLevel().toString(), message != null ? message.toString() : null, throwable);
         }
     }
 

@@ -8,6 +8,7 @@
 package com.nr.instrumentation.jul;
 
 import com.newrelic.agent.bridge.AgentBridge;
+import com.newrelic.agent.bridge.logging.AppLoggingUtils;
 import com.newrelic.agent.bridge.logging.LogAttributeKey;
 
 import java.util.HashMap;
@@ -91,6 +92,9 @@ public class AgentUtil {
                 }
 
                 AgentBridge.getAgent().getLogSender().recordLogEvent(logEventMap);
+                if (level != null) {
+                    AppLoggingUtils.reportLoggedErrorIfEnabled(level.getName(), message, throwable);
+                }
             }
         }
     }
