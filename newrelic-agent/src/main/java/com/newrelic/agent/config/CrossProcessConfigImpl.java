@@ -43,12 +43,7 @@ public final class CrossProcessConfigImpl extends BaseConfig implements CrossPro
     }
 
     private boolean initEnabled() {
-        Boolean enabled = getProperty(ENABLED);
-        if (enabled != null) {
-            return enabled;
-        }
-        // honor the deprecated property
-        return getProperty(CROSS_APPLICATION_TRACING, DEFAULT_ENABLED);
+        return false;
     }
 
     private String initEncodedCrossProcessId(String crossProcessId, String encodingKey) {
